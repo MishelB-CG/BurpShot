@@ -80,6 +80,31 @@ public class BorderSelfTest {
         Renderer.Result l2 = Renderer.renderFull(one, st, 2, 900, null);
         check("layer with curvature + shadow renders without error", l2.image.getWidth() == l0.image.getWidth());
 
+        // ---- the canvas behind the layers: transparent, or an own colour
+        Border clear = new Border();
+        clear.width = 0;
+        clear.noCanvas = true;
+        Renderer.Result tr = Renderer.renderFull(plain, st, 2, 900, clear);
+        check("no background: the image has an alpha channel and no margin", tr.image.getColorModel().hasAlpha() && tr.image.getWidth() < base.image.getWidth());
+        boolean someOpaque = false;
+        for (int y = 0; y < tr.image.getHeight() && !someOpaque; y += 3) for (int x = 0; x < tr.image.getWidth(); x += 3) if ((tr.image.getRGB(x, y) >>> 24) == 255) { someOpaque = true; break; }
+        check("no background: the layers themselves are still drawn", someOpaque);
+        check("no background: no margin, the image is exactly the layers", tr.image.getWidth() < base.image.getWidth() && tr.layers.get(0).rect.x == 0 && tr.layers.get(0).rect.y == 0);
+        Border own = new Border();
+        own.width = 0;
+        own.canvas = new Color(10, 200, 30);
+        Renderer.Result oc = Renderer.renderFull(plain, st, 2, 900, own);
+        check("own canvas colour fills the background", (oc.image.getRGB(0, 0) & 0xffffff) == 0x0ac81e && (base.image.getRGB(0, 0) & 0xffffff) == (st.background.getRGB() & 0xffffff));
+        Border both = border(2, 0, 60, Color.BLACK);
+        both.noCanvas = true;
+        Renderer.Result tb = Renderer.renderFull(plain, st, 2, 900, both);
+        check("no background together with a shadow: still transparent", (tb.image.getRGB(0, 0) >>> 24) == 0 && tb.image.getWidth() > tr.image.getWidth());
+        Store.Restored rc = CaptureArchive.unpack(CaptureArchive.pack("11111111-2222-3333-4444-555555555557", "t", 2, 900, clear, blocks, null));
+        check("no background survives save / load", rc.frame != null && rc.frame.noCanvas && rc.frame.canvas == null && rc.frame.strokeNone());
+        rc = CaptureArchive.unpack(CaptureArchive.pack("11111111-2222-3333-4444-555555555558", "t", 2, 900, own, blocks, null));
+        check("own canvas colour survives save / load", rc.frame != null && !rc.frame.noCanvas && own.canvas.equals(rc.frame.canvas));
+        check("signature changes with the canvas", !Store.signature(2, 900, clear, blocks).equals(Store.signature(2, 900, null, blocks)) && !Store.signature(2, 900, own, blocks).equals(Store.signature(2, 900, clear, blocks)));
+
         System.out.println(fails == 0 ? "\nALL PASSED" : "\n" + fails + " FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }

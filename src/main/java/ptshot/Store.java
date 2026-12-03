@@ -77,6 +77,8 @@ final class Store {
         m.put("width", b.width);
         m.put("radius", b.radius);
         m.put("shadow", b.shadow);
+        if (b.noCanvas) m.put("noCanvas", true);
+        if (b.canvas != null) m.put("canvas", b.canvas.getRGB() & 0xffffff);
         return m;
     }
 
@@ -91,6 +93,8 @@ final class Store {
         b.width = (int) fin(num(m, "width", 2), 0, Border.MAX_WIDTH, 2);
         b.radius = (int) fin(num(m, "radius", 0), 0, Border.MAX_RADIUS, 0);
         b.shadow = (int) fin(num(m, "shadow", 0), 0, Border.MAX_SHADOW, 0);
+        b.noCanvas = bool(m, "noCanvas", false);
+        b.canvas = col(m, "canvas");
         return b.isNone() ? null : b;
     }
 

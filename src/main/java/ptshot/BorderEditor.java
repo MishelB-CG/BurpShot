@@ -103,7 +103,7 @@ final class BorderEditor extends JPanel {
     /** Shows {@code b}; null means no border. Does not call the change listener. */
     void load(Border b) {
         loading = true;
-        on.setSelected(b != null && !b.isNone());
+        on.setSelected(b != null && !b.strokeNone());
         Border v = b == null ? new Border() : b;
         color.set(v.color);
         width.setValue(v.width);
@@ -122,7 +122,7 @@ final class BorderEditor extends JPanel {
         b.radius = ((Number) radius.getValue()).intValue();
         b.shadow = ((Number) shadow.getValue()).intValue();
         b.clamp();
-        return b.isNone() ? null : b;
+        return b.strokeNone() ? null : b;
     }
 
     /** A modal dialog for the whole-capture border. Changes are applied live through {@code live}; Cancel restores {@code current}. */
@@ -134,8 +134,53 @@ final class BorderEditor extends JPanel {
         java.awt.Window w = Ui.window(parent);
         javax.swing.JDialog d = new javax.swing.JDialog(w, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
         final BorderEditor[] ed = new BorderEditor[1];
-        ed[0] = new BorderEditor(() -> live.accept(ed[0].value()));
+        // the canvas behind the layers (whole-capture only): on/off + colour
+        final JCheckBox clear = new JCheckBox("No background (transparent PNG)");
+        final JCheckBox own = new JCheckBox("Own background colour for this capture");
+        final ColorButton[] cv = new ColorButton[1];
+        final boolean[] quiet = {true};
+        final Runnable[] push = new Runnable[1];
+        cv[0] = new ColorButton(original != null && original.canvas != null ? original.canvas : Color.WHITE, () -> push[0].run());
+        push[0] = () -> {
+            cv[0].setEnabled(own.isSelected() && !clear.isSelected());
+            own.setEnabled(!clear.isSelected());
+            if (quiet[0]) return;
+            Border b = ed[0].value();
+            boolean any = clear.isSelected() || own.isSelected();
+            if (b == null && any) {
+                b = new Border();
+                b.width = 0;
+            }
+            if (b != null) {
+                b.noCanvas = clear.isSelected();
+                b.canvas = own.isSelected() ? cv[0].get() : null;
+            }
+            live.accept(b == null || b.isNone() ? null : b);
+        };
+        ed[0] = new BorderEditor(() -> push[0].run());
         ed[0].load(original);
+        clear.setSelected(original != null && original.noCanvas);
+        own.setSelected(original != null && original.canvas != null);
+        clear.addActionListener(e -> push[0].run());
+        own.addActionListener(e -> push[0].run());
+        JPanel canvasP = new JPanel(new GridBagLayout());
+        canvasP.setBorder(javax.swing.BorderFactory.createTitledBorder("Background"));
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.anchor = GridBagConstraints.WEST;
+        gc.insets = new Insets(2, 4, 2, 4);
+        gc.gridx = 0;
+        gc.gridy = 0;
+        gc.gridwidth = 2;
+        canvasP.add(clear, gc);
+        gc.gridy = 1;
+        gc.gridwidth = 1;
+        canvasP.add(own, gc);
+        gc.gridx = 1;
+        canvasP.add(cv[0], gc);
+        clear.setToolTipText("The capture has no background behind the layers; the exported PNG is transparent there");
+        own.setToolTipText("Use a colour for this capture instead of the global background colour from the settings");
+        push[0].run(); // only updates which controls are enabled (quiet)
+        quiet[0] = false;
         boolean[] ok = {false};
         javax.swing.JButton okB = new javax.swing.JButton("OK"), cancel = new javax.swing.JButton("Cancel");
         okB.addActionListener(e -> {
@@ -146,6 +191,7 @@ final class BorderEditor extends JPanel {
         JPanel south = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 6));
         south.add(okB);
         south.add(cancel);
+        d.getContentPane().add(canvasP, java.awt.BorderLayout.NORTH);
         d.getContentPane().add(ed[0], java.awt.BorderLayout.CENTER);
         d.getContentPane().add(south, java.awt.BorderLayout.SOUTH);
         d.getRootPane().setDefaultButton(okB);

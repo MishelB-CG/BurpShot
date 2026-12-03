@@ -743,7 +743,7 @@ final class CapturePanel extends JPanel {
         bord.addActionListener(e -> {
             JPopupMenu m = new JPopupMenu();
             m.add(item("Border of the selected layer...", "Colour, width, curvature and shadow around the layer selected in the Blocks list", x -> editLayerBorder()));
-            m.add(item("Border of the whole capture...", "Colour, width, curvature and shadow around the entire screenshot", x -> editCaptureBorder()));
+            m.add(item("Background and border of the whole capture...", "Remove the background or change its colour; colour, width, curvature and shadow around the entire screenshot", x -> editCaptureBorder()));
             m.show(bord, bord.getWidth(), 0);
         });
         p.add(bord);
@@ -787,7 +787,7 @@ final class CapturePanel extends JPanel {
     }
 
     private void editCaptureBorder() {
-        BorderEditor.edit(this, "Capture border", frame, f -> {
+        BorderEditor.edit(this, "Capture background and border", frame, f -> {
             frame = f;
             refresh();
         });

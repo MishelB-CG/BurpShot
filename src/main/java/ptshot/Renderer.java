@@ -161,7 +161,8 @@ final class Renderer {
         BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
         Graphics2D mg = scratch.createGraphics();
         hints(mg);
-        int margin = px(st.margin, S), rowGap = px(st.rowGap, S), colGap = px(st.colGap, S);
+        final boolean clear = frame != null && frame.noCanvas;   // no background at all: transparent, and no margin around the layers
+        int margin = clear ? 0 : px(st.margin, S), rowGap = px(st.rowGap, S), colGap = px(st.colGap, S);
         int innerLimit = maxWidth > 0 ? Math.max(px(100, S), px(maxWidth, S) - 2 * margin) : 0;
 
         // group blocks into rows first, so side-by-side blocks can share the available width
@@ -198,11 +199,16 @@ final class Renderer {
         List<Laid> ovs = new ArrayList<>();
         for (Block b : blocks) if (b.overlay) ovs.add(measure(b, st, S, mg, 0));
         mg.dispose();
+        final Color canvasColor = frame != null && frame.canvas != null ? frame.canvas : st.background;
+        for (Laid a : all) a.canvas = clear ? null : canvasColor;
+        for (Laid a : ovs) a.canvas = clear ? null : canvasColor;
         if (all.isEmpty()) {
-            BufferedImage e = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
+            BufferedImage e = new BufferedImage(10, 10, clear ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
             Graphics2D g = e.createGraphics();
-            g.setColor(st.background);
-            g.fillRect(0, 0, 10, 10);
+            if (!clear) {
+                g.setColor(canvasColor);
+                g.fillRect(0, 0, 10, 10);
+            }
             g.dispose();
             return new Result(e, new ArrayList<Geo>(), new ArrayList<Layer>(), S);
         }
@@ -262,11 +268,13 @@ final class Renderer {
             a.y = Math.max(0, px(a.b.offY, S));
         }
 
-        BufferedImage out = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
+        BufferedImage out = new BufferedImage(W, H, clear ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = out.createGraphics();
         hints(g);
-        g.setColor(st.background);
-        g.fillRect(0, 0, W, H);
+        if (!clear) {
+            g.setColor(canvasColor);
+            g.fillRect(0, 0, W, H);
+        }
         for (Rule r : rules) {
             g.setColor(r.c);
             g.fillRect(r.x, r.y, r.w, r.h);
@@ -306,7 +314,7 @@ final class Renderer {
         List<Layer> layers = new ArrayList<>();
         for (Laid a : all) layers.add(new Layer(a.b, new Rectangle(a.x, a.y, a.w, a.h), a.boxW, new Rectangle(a.bodyX(), a.bodyY(), a.boxW, a.boxH)));
         for (Laid a : ovs) layers.add(new Layer(a.b, new Rectangle(a.x, a.y, a.w, a.h), a.boxW, new Rectangle(a.bodyX(), a.bodyY(), a.boxW, a.boxH)));
-        if (frame != null && !frame.isNone()) {
+        if (frame != null && !frame.strokeNone()) {
             int pad = frame.shadow > 0 ? frame.blurPx(S) + frame.offsetPx(S) + 1 : 0;
             out = frame(out, frame, S, pad);
             if (pad > 0) { // everything moves with the image; the preview's editing handles use these
@@ -330,7 +338,7 @@ final class Renderer {
 
     /** Draws the capture-wide frame: the image is clipped to rounded corners, gets its drop shadow and a stroke along its edge. */
     private static BufferedImage frame(BufferedImage img, Border f, double S, int pad) {
-        boolean alpha = pad > 0 || f.radius > 0;
+        boolean alpha = pad > 0 || f.radius > 0 || img.getColorModel().hasAlpha();
         int w = img.getWidth(), h = img.getHeight();
         BufferedImage res = new BufferedImage(w + 2 * pad, h + 2 * pad, alpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = res.createGraphics();
@@ -780,8 +788,9 @@ final class Renderer {
         java.awt.Shape oldClip = g.getClip();
         java.awt.Shape cs = Border.clipShape(bd, body, a.S);
         if (cs != null) g.clip(cs);
-        if (bd.shadow > 0) { // an opaque base, so the shadow does not show through a transparent layer
-            g.setColor(a.b.background != null ? a.b.background : a.canvas);
+        Color base = a.b.background != null ? a.b.background : a.canvas;
+        if (bd.shadow > 0 && base != null) { // an opaque base, so the shadow does not show through a transparent layer
+            g.setColor(base);
             g.fillRect(body.x, body.y, body.width, body.height);
         }
         drawBody(g, a);

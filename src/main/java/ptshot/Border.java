@@ -10,6 +10,9 @@ final class Border {
     int width = 2;
     int radius;
     int shadow; // 0..100 (percent): strength and size of the drop shadow
+    // Only used by the whole-capture frame: the canvas behind the layers.
+    boolean noCanvas;  // true = no background at all (transparent PNG)
+    Color canvas;      // background colour of this capture; null = the global setting
 
     Border copy() {
         Border b = new Border();
@@ -17,12 +20,19 @@ final class Border {
         b.width = width;
         b.radius = radius;
         b.shadow = shadow;
+        b.noCanvas = noCanvas;
+        b.canvas = canvas;
         return b;
     }
 
-    /** True if drawing this would change nothing. */
-    boolean isNone() {
+    /** True if there is no stroke and no shadow (the frame step can be skipped). */
+    boolean strokeNone() {
         return width <= 0 && shadow <= 0;
+    }
+
+    /** True if drawing this would change nothing (also no canvas change). */
+    boolean isNone() {
+        return strokeNone() && !noCanvas && canvas == null;
     }
 
     void clamp() {
@@ -50,12 +60,13 @@ final class Border {
     public boolean equals(Object o) {
         if (!(o instanceof Border)) return false;
         Border b = (Border) o;
-        return b.width == width && b.radius == radius && b.shadow == shadow && b.color.equals(color);
+        return b.width == width && b.radius == radius && b.shadow == shadow && b.color.equals(color)
+                && b.noCanvas == noCanvas && java.util.Objects.equals(b.canvas, canvas);
     }
 
     @Override
     public int hashCode() {
-        return java.util.Objects.hash(color, width, radius, shadow);
+        return java.util.Objects.hash(color, width, radius, shadow, noCanvas, canvas);
     }
 
     static boolean same(Border a, Border b) {
