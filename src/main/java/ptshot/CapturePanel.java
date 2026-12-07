@@ -2397,4 +2397,171 @@ final class CapturePanel extends JPanel {
             JOptionPane.showMessageDialog(this, "Save failed: " + ex.getMessage());
         }
     }
+
+    // ================================================================== access for AI agents (MCP); Swing thread only
+
+    /**
+     * Runs an edit made through MCP as one undo step: the editor, lists and preview are reloaded from the model afterwards, so the
+     * user sees (and can undo) exactly what the agent did. {@code focus} (or the current layer) is selected when it is done.
+     */
+    <T> T agent(Block focus, java.util.function.Supplier<T> edit) {
+        commitHistory();
+        T r = edit.get();
+        Block keep = focus != null && model.contains(focus) ? focus : cur != null && model.contains(cur) ? cur : null;
+        if (keep == null && !model.isEmpty()) keep = model.get(0);
+        if (keep != null) {
+            if (keep == list.getSelectedValue()) select(keep);
+            else list.setSelectedValue(keep, true); // the selection listener loads it
+        } else {
+            cur = null;
+            refresh();
+        }
+        renderNow();
+        commitHistory();
+        onChanged.run();
+        return r;
+    }
+
+    Block agentCurrent() {
+        return cur;
+    }
+
+    int agentIndexOf(Block b) {
+        return model.indexOf(b);
+    }
+
+    void agentSetScale(double v) {
+        scaleSpin.setValue(Math.max(1, Math.min(4, v)));
+        scale = ((Number) scaleSpin.getValue()).doubleValue();
+    }
+
+    void agentSetMaxWidth(int w) {
+        widthSpin.setValue(Math.max(0, Math.min(5000, w)));
+        maxWidth = ival(widthSpin);
+    }
+
+    void agentSetFrame(Border f) {
+        frame = f == null || f.isNone() ? null : f.copy();
+    }
+
+    /** Adds a layer at {@code at} (clamped; negative = after the selected layer, or at the end). */
+    void agentInsert(Block b, int at) {
+        int i = at >= 0 ? Math.min(at, model.size()) : list.getSelectedIndex() < 0 ? model.size() : list.getSelectedIndex() + 1;
+        model.add(i, b);
+    }
+
+    void agentRemove(Block b) {
+        model.removeElement(b);
+        if (cur == b) cur = null;
+    }
+
+    void agentMove(Block b, int to) {
+        int i = model.indexOf(b);
+        if (i < 0) return;
+        model.remove(i);
+        model.add(Math.max(0, Math.min(to, model.size())), b);
+    }
+
+    void agentReplace(Block old, Block nb) {
+        int i = model.indexOf(old);
+        if (i >= 0) model.set(i, nb);
+    }
+
+    boolean agentUndo() {
+        commitHistory();
+        if (undo.isEmpty()) return false;
+        undo();
+        return true;
+    }
+
+    boolean agentRedo() {
+        commitHistory();
+        if (redo.isEmpty()) return false;
+        redo();
+        return true;
+    }
+
+    void agentCopyImage() {
+        copy();
+    }
+
+    String agentStatus() {
+        return status.getText();
+    }
+
+    Renderer.Result agentResult() {
+        if (lastRes == null) renderNow();
+        return lastRes;
+    }
+
+    /** A freehand stroke (pencil / brush / eraser) on the drawing layer; points are in canvas pixels at 1x. */
+    void agentStroke(PaintTool t, java.util.List<java.awt.geom.Point2D> pts, Color c, int size, int opacity) {
+        if (last == null) renderNow();
+        penColorBtn.set(c);
+        penSizeSpin.setValue(Math.max(1, Math.min(200, size)));
+        penOpacitySpin.setValue(Math.max(5, Math.min(100, opacity)));
+        paintStroke(t, pts);
+    }
+
+    void agentFill(double x1x, double y1x, Color c, int tolerance) {
+        if (last == null) renderNow();
+        penColorBtn.set(c);
+        tolSpin.setValue(Math.max(0, Math.min(100, tolerance)));
+        bucketFill(x1x, y1x);
+    }
+
+    /** Erase or crop an image layer; the rectangle is in canvas pixels at 1x. Returns the status line the UI would show. */
+    String agentRegion(Block b, java.awt.geom.Rectangle2D r1x, boolean crop) {
+        list.setSelectedValue(b, true);
+        renderNow();
+        Rectangle dev = new Rectangle((int) Math.round(r1x.getX() * scale), (int) Math.round(r1x.getY() * scale),
+                (int) Math.round(r1x.getWidth() * scale), (int) Math.round(r1x.getHeight() * scale));
+        if (crop) cropRegion(dev);
+        else eraseRegion(dev);
+        return status.getText();
+    }
+
+    /** Removes a horizontal / vertical band (1x pixels of the layer, from its top-left) from an image layer and joins the rest. */
+    boolean agentCutBand(Block b, double start1x, double size1x, boolean horizontal) {
+        if (b.kind != Block.Kind.IMAGE || b.image == null || b.overlay) return false;
+        renderNow();
+        Renderer.Layer l = layerOfBlock(b);
+        double disp1x = l == null ? b.image.getWidth() / scale : l.body.width / scale;
+        double k = disp1x / b.image.getWidth();
+        int total = horizontal ? b.image.getHeight() : b.image.getWidth();
+        int s0 = (int) Math.max(0, Math.round(start1x / k)), n = (int) Math.round(size1x / k);
+        n = Math.min(n, total - s0);
+        if (n < 1 || n >= total) return false;
+        Rectangle r = horizontal ? new Rectangle(0, s0, b.image.getWidth(), n) : new Rectangle(s0, 0, n, b.image.getHeight());
+        ImagePicker.Cut cut = ImagePicker.cutOutBand(b.image, r, horizontal);
+        b.offX += cut.dx * k;
+        b.offY += cut.dy * k;
+        b.imageW = cut.img.getWidth() * k;
+        b.image = cut.img;
+        return true;
+    }
+
+    /** Turns a text / table / terminal layer into an image layer (what Crop does without the dialog). */
+    Block agentRasterize(Block b, boolean replace) {
+        BufferedImage ras = rasterize(b);
+        Block nb = Block.image(ras);
+        nb.imageW = ras.getWidth() / scale;
+        nb.offX = b.offX;
+        nb.offY = b.offY;
+        nb.label = b.label;
+        int at = model.indexOf(b);
+        if (replace) {
+            nb.beside = b.beside;
+            nb.separatorAfter = b.separatorAfter;
+            model.set(at, nb);
+        } else {
+            model.add(at + 1, nb);
+        }
+        return nb;
+    }
+
+    /** The drawing layer (created if needed) - used to clear it. */
+    Block agentDrawingLayer() {
+        return drawingLayer(false);
+    }
 }

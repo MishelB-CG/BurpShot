@@ -29,6 +29,7 @@ public class PtScreenshotExtension implements BurpExtension {
 
     private MontoyaApi api;
     private MainPanel panel;
+    private volatile McpServer mcp;
 
     @Override
     public void initialize(MontoyaApi api) {
@@ -83,6 +84,42 @@ public class PtScreenshotExtension implements BurpExtension {
             }, c -> api.userInterface().applyThemeToComponent(c), store);
             api.userInterface().applyThemeToComponent(panel);
             api.userInterface().registerSuiteTab("BurpShot", panel);
+            try { // AI agent access over MCP: off until the user switches it on (the choice is remembered)
+                mcp = new McpServer(panel, new McpTools.Host() {
+                    public int historySize() {
+                        return api.proxy().history().size();
+                    }
+
+                    public List<McpTools.HistoryItem> history(int from, int count, String urlRegex) {
+                        java.util.regex.Pattern pat = urlRegex == null || urlRegex.isEmpty() ? null : McpTools.regex(urlRegex, false);
+                        List<McpTools.HistoryItem> out = new ArrayList<>();
+                        List<burp.api.montoya.proxy.ProxyHttpRequestResponse> all = api.proxy().history();
+                        for (int i = Math.max(0, from); i < all.size() && out.size() < count; i++) {
+                            McpTools.HistoryItem h = describe(all.get(i), i, false);
+                            if (pat != null && !pat.matcher(new McpTools.TimedSeq(h.url, 1000)).find()) continue;
+                            out.add(h);
+                        }
+                        return out;
+                    }
+
+                    public McpTools.HistoryItem historyItem(int index) {
+                        List<burp.api.montoya.proxy.ProxyHttpRequestResponse> all = api.proxy().history();
+                        return index < 0 || index >= all.size() ? null : describe(all.get(index), index, true);
+                    }
+                }, new McpServer.Prefs() {
+                    public String get(String key) {
+                        return api.persistence().preferences().getString(key);
+                    }
+
+                    public void set(String key, String value) {
+                        api.persistence().preferences().setString(key, value);
+                    }
+                }, msg -> api.logging().logToOutput(msg));
+                panel.setMcp(mcp);
+                mcp.startIfWanted();
+            } catch (Throwable t) {
+                api.logging().logToError("BurpShot: the MCP server could not be set up: " + t);
+            }
         });
 
         api.userInterface().registerContextMenuItemsProvider(new ContextMenuItemsProvider() {
@@ -130,12 +167,36 @@ public class PtScreenshotExtension implements BurpExtension {
         RemoteHttp.burp = new BurpHttp(api); // Share's HTTP(S) uploads honour Burp's proxy / TLS settings
         api.extension().registerUnloadingHandler(() -> {
             RemoteHttp.burp = null;
+            McpServer m = mcp;
+            if (m != null) m.stop();
             ShareDialog.cancelAll();
             if (panel != null) panel.shutdown(); // bounded: never holds Burp up when it closes
             else store.shutdown();
         });
         api.logging().logToOutput("BurpShot loaded. Right-click a request -> Extensions -> BurpShot, or press " + HOTKEY
                 + " (" + registered + " hotkey contexts registered; change it in Settings -> User interface -> Hotkeys).");
+    }
+
+    /** A Proxy history item as plain data for the MCP tools; the message texts are only built when {@code full}. */
+    private McpTools.HistoryItem describe(burp.api.montoya.proxy.ProxyHttpRequestResponse p, int index, boolean full) {
+        McpTools.HistoryItem h = new McpTools.HistoryItem();
+        h.index = index;
+        HttpRequest req = p.request();
+        h.method = req.method();
+        h.url = req.url();
+        if (p.hasResponse()) {
+            HttpResponse resp = p.response();
+            h.status = String.valueOf(resp.statusCode());
+            try {
+                h.mime = String.valueOf(resp.statedMimeType());
+            } catch (Throwable ignored) {
+            }
+        }
+        if (full) {
+            h.request = clean(new String(req.toByteArray().getBytes(), StandardCharsets.UTF_8));
+            if (p.hasResponse()) h.response = renderResponse(p.response());
+        }
+        return h;
     }
 
     private void send(HttpRequestResponse rr) {

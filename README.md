@@ -30,6 +30,7 @@ reports - and lets you finish them without leaving Burp: crop, annotate, redact,
 14. [Global settings](#14-global-settings)
 15. [Keyboard and mouse reference](#15-keyboard-and-mouse-reference)
 16. [Notes and limits](#16-notes-and-limits)
+17. [AI agent access (MCP)](#17-ai-agent-access-mcp)
 
 ---
 
@@ -58,6 +59,7 @@ java -cp "out;libs/jsch-2.28.8.jar" ptshot.SettingsFileSelfTest   # export / imp
 java -cp "out;libs/jsch-2.28.8.jar" ptshot.TermEditSelfTest   # terminal layer: editing the text keeps the colour codes
 java -cp "out;libs/jsch-2.28.8.jar" ptshot.BorderSelfTest   # layer / capture borders: saving, drawing, clamping
 java -cp "out;libs/jsch-2.28.8.jar" ptshot.RecoverySelfTest   # mixed / foreign locked captures, 'Forgot the password'
+java -cp "out;libs/jsch-2.28.8.jar" ptshot.McpSelfTest   # the MCP server driven over real HTTP (needs a display and port 6789)
 java -cp "out;libs/jsch-2.28.8.jar" ptshot.Fuzz 40   # random action sequences must never lose or lock out data
 java -cp "out;libs/jsch-2.28.8.jar" ptshot.StorageDialogSelfTest   # drives the real Storage dialog (needs a display)
 java -cp "out;libs/jsch-2.28.8.jar" ptshot.CutOutSelfTest    # "cut out and join" pixel checks
@@ -878,3 +880,45 @@ Top bar or preview toolbar -> **Global settings...** (non-modal; changes apply i
 * **Scale, width and recoloured schemes** are saved per capture.
 * **Copy image** and the **Preview window** produce plain images by design. Encryption applies to saved captures, and - when you tick the box - to **Save PNG** and **Share** (see the table in [12.3](#123-encryption-at-rest)).
 * Saved captures from a project can only be opened by BurpShot with the same (or a newer) version; an archive made by a newer version is refused with a message.
+
+---
+
+## 17. AI agent access (MCP)
+
+BurpShot can be driven by an AI agent (Claude Code, Claude Desktop, Cursor, anything that speaks MCP) to build documentation captures: the agent creates a capture, adds request / response / terminal / text / table / image layers, hides secrets, marks what matters with boxes and arrows, looks at the rendered result and saves the PNG. Everything it does is visible in the BurpShot tab and is **one undo step per change** (Ctrl+Z reverts it like your own edits).
+
+**Turn it on.** It is **off** until you tick **AI agent access (MCP)** at the top of the BurpShot tab (the choice is remembered). Then **MCP info...** shows the address, the access token and ready-made setup lines, e.g. for Claude Code:
+
+```
+claude mcp add --transport http burpshot http://127.0.0.1:6789/mcp --header "Authorization: Bearer <token>"
+```
+
+For clients that only speak stdio, the info window also shows an `npx mcp-remote` line.
+
+**Safety rules**
+
+* Listens on **127.0.0.1:6789 only** (this computer, no other network interface). If the port is taken, BurpShot says so and does not start (it never picks another port).
+* Every request needs the secret **bearer token** (random, 256 bit). It is kept in Burp's extension preferences so your agent configuration keeps working; **New token** invalidates the old one. Treat it like a password. Requests with a foreign `Host` header or a browser `Origin` from another site are refused (no DNS-rebinding or cross-site calls).
+* Every argument is validated and clamped; bodies, text, images and counts are size-limited; regular expressions have a time limit; only valid PNG images are accepted (no other decoders run on agent data).
+* Files: an agent can only **write to / read from BurpShot's screenshot folder** (the Storage folder's `screenshots`, or `~/BurpShot`), under plain file names (no folders, no `..`), and it **cannot overwrite** an existing file unless it passes `overwrite=true`. Saved PNGs are not encrypted.
+* **Not reachable by agents:** Share (uploads and their logins), Storage settings, the encryption password, saving to other places, Pick from Burp and the screen grab (they need you at the screen). Closing a capture also deletes its saved copy, as the tab's x does.
+* Tool calls run one at a time. If a BurpShot dialog is open the agent is told to try again.
+
+**What the tools cover** (every function of the tabs; layers are addressed by their 0-based index, captures by id or tab title, default = the selected one)
+
+| Area | Tools |
+|---|---|
+| Captures | `list_captures`, `get_capture`, `create_capture`, `close_capture`, `rename_capture`, `select_capture`, `set_capture_options` (scale, max width, transparent / own background colour, border / curvature / shadow), `undo`, `redo` |
+| Output | `render_capture` (returns the image so the agent can check it), `save_capture_png`, `copy_capture_image`, `export_capture_archive`, `import_capture_archive` |
+| Add layers | `add_http_layer`, `add_text_layer`, `add_terminal_layer`, `add_table_layer`, `add_image_layer`, `add_rendered_html`; from Burp: `list_burp_history`, `add_capture_from_burp_history` (and `history_index` in `add_http_layer`) |
+| Manage layers | `get_layer`, `delete_layer`, `duplicate_layer`, `move_layer`, `select_layer`, `convert_layer_to_image`, `get_layout` |
+| Style and position | `set_layer_style` (label, alignment, fonts, background, side-by-side, separators, wrapping, max lines, border, manual position / size) |
+| Text | `set_layer_text`, `replace_text`, `edit_lines` (delete / collapse / keep only), `collapse_text`, `reset_layer_text`, `find_in_layers` |
+| Request / response | `list_http_parts`, `set_http_filters` (merged with manual edits), `set_http_view` (Pretty / Raw), `set_body_window`, `move_body_window` |
+| Terminal | `set_terminal_options`, `list_terminal_presets` (scheme, theme, window frame, colours, command highlight, indentation colours) |
+| Tables | `edit_table` (rows, cells, columns), `list_table_templates` |
+| Annotations | `add_annotation` (box / arrow / pixelate / blur, attached to text, to table cells, or free), `update_annotation`, `delete_annotation`, `list_annotations`, `reset_annotation_adjustments` |
+| Drawing and image editing | `draw_stroke` (pencil / brush / eraser), `bucket_fill`, `erase_region`, `crop_layer`, `cut_out_layer_band` |
+| Global settings | `get_global_settings`, `set_global_settings`, `export_global_settings`, `import_global_settings` |
+
+Tip for agents (also sent in the server's instructions): hide real secrets with `PIXELATE` annotations or `replace_text` before saving, and always `render_capture` to check the result.

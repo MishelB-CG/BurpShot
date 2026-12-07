@@ -36,6 +36,8 @@ final class MainPanel extends JPanel {
     private JButton lockBtn;
     private String problem;
     private boolean closing;
+    private JPanel bar;
+    private McpServer mcp;
 
     MainPanel(Settings st, Consumer<Settings> persist, Consumer<Component> themer, Persist store) {
         super(new BorderLayout());
@@ -45,7 +47,7 @@ final class MainPanel extends JPanel {
         this.store = store;
         saveTimer = new javax.swing.Timer(1000, e -> saveNow());
         saveTimer.setRepeats(false);
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
         JButton fresh = new JButton("New empty capture");
         fresh.addActionListener(e -> addCapture("manual", "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html></html>"));
         JButton set = new JButton("Global settings...");
@@ -329,6 +331,90 @@ final class MainPanel extends JPanel {
             saveSoon();
         }
         return holder[0];
+    }
+
+    // ------------------------------------------------------------------ AI agent access (MCP)
+
+    /** Adds the "AI agent access" switch to the top bar. */
+    void setMcp(McpServer server) {
+        mcp = server;
+        javax.swing.JCheckBox on = new javax.swing.JCheckBox("AI agent access (MCP)", server.isRunning());
+        on.setToolTipText("Lets an AI agent drive BurpShot over MCP at http://127.0.0.1:" + McpServer.PORT + "/mcp (this computer only, needs the access token)");
+        JButton info = new JButton("MCP info...");
+        info.setToolTipText("Address, access token and the setup line for your AI client");
+        on.addActionListener(e -> {
+            String err = server.setEnabled(on.isSelected());
+            on.setSelected(server.isRunning());
+            if (err != null) JOptionPane.showMessageDialog(this, err, "BurpShot MCP", JOptionPane.WARNING_MESSAGE);
+            else if (server.isRunning()) server.showInfo(this);
+        });
+        info.addActionListener(e -> server.showInfo(this));
+        bar.add(on, 3);
+        bar.add(info, 4);
+        bar.revalidate();
+    }
+
+    List<CapturePanel> captures() {
+        List<CapturePanel> l = new ArrayList<>();
+        for (int i = 0; i < tabs.getTabCount(); i++) if (tabs.getComponentAt(i) instanceof CapturePanel) l.add((CapturePanel) tabs.getComponentAt(i));
+        return l;
+    }
+
+    String titleOf(CapturePanel cp) {
+        int i = tabs.indexOfComponent(cp);
+        return i < 0 ? "capture" : tabs.getTitleAt(i);
+    }
+
+    CapturePanel selectedCapture() {
+        Component c = tabs.getSelectedComponent();
+        return c instanceof CapturePanel ? (CapturePanel) c : null;
+    }
+
+    /** A capture by id or (exact, then case-insensitive) title; null key = the selected one. */
+    CapturePanel findCapture(String key) {
+        if (key == null || key.isEmpty()) return selectedCapture();
+        for (CapturePanel cp : captures()) if (key.equals(cp.captureId)) return cp;
+        for (CapturePanel cp : captures()) if (key.equals(titleOf(cp))) return cp;
+        CapturePanel hit = null;
+        for (CapturePanel cp : captures()) if (titleOf(cp).equalsIgnoreCase(key)) {
+            if (hit != null) return null; // ambiguous
+            hit = cp;
+        }
+        return hit;
+    }
+
+    CapturePanel createCapture(String title, List<Block> blocks) {
+        String t = title == null || title.trim().isEmpty() ? "#" + (++counter) + " agent" : title.trim();
+        if (t.length() > 60) t = t.substring(0, 60);
+        return addTab(t, st.scale, st.maxWidth, blocks, true, null, true);
+    }
+
+    void closeCapture(CapturePanel cp) {
+        closeTab(cp);
+    }
+
+    void renameCapture(CapturePanel cp, String title) {
+        int i = tabs.indexOfComponent(cp);
+        if (i < 0) return;
+        String t = title.trim().length() > 60 ? title.trim().substring(0, 60) : title.trim();
+        tabs.setTitleAt(i, t);
+        Component h = tabs.getTabComponentAt(i);
+        if (h instanceof JPanel && ((JPanel) h).getComponent(0) instanceof JLabel) ((JLabel) ((JPanel) h).getComponent(0)).setText(t);
+        markDirty(cp);
+    }
+
+    void selectCapture(CapturePanel cp) {
+        tabs.setSelectedComponent(cp);
+    }
+
+    Settings settings() {
+        return st;
+    }
+
+    /** The global settings were changed by an agent: save them and redraw every capture. */
+    void settingsChanged() {
+        persist.accept(st);
+        for (CapturePanel cp : captures()) cp.globalsChanged();
     }
 
     void openSettings() {
