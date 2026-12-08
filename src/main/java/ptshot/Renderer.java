@@ -926,21 +926,30 @@ final class Renderer {
         for (int cy = 0; cy < r.height; cy += cell) {
             for (int cx = 0; cx < r.width; cx += cell) {
                 int w = Math.min(cell, r.width - cx), h = Math.min(cell, r.height - cy);
-                long R = 0, G = 0, B = 0;
+                long R = 0, G = 0, B = 0, A = 0;
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++) {
                         int p = px[(cy + y) * r.width + cx + x];
-                        R += (p >> 16) & 255;
-                        G += (p >> 8) & 255;
-                        B += p & 255;
+                        int al = p >>> 24; // colours are weighted by their opacity, so transparent pixels do not turn the cell black
+                        A += al;
+                        R += (long) ((p >> 16) & 255) * al;
+                        G += (long) ((p >> 8) & 255) * al;
+                        B += (long) (p & 255) * al;
                     }
                 int n = w * h;
-                int avg = (int) (R / n) << 16 | (int) (G / n) << 8 | (int) (B / n);
+                int avg = avgColor(R, G, B, A, n);
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++) px[(cy + y) * r.width + cx + x] = avg;
             }
         }
         img.setRGB(r.x, r.y, r.width, r.height, px, 0, r.width);
+    }
+
+    /** ARGB of the average of {@code n} pixels whose opacity-weighted colour sums and opacity sum are given (all opaque = plain average). */
+    private static int avgColor(long R, long G, long B, long A, int n) {
+        int a = (int) (A / n);
+        if (A == 0) return 0;
+        return a << 24 | (int) (R / A) << 16 | (int) (G / A) << 8 | (int) (B / A);
     }
 
     static void blur(BufferedImage img, Rectangle r0, int radius) {
@@ -960,17 +969,19 @@ final class Renderer {
         int lines = horiz ? h : w, len = horiz ? w : h;
         for (int l = 0; l < lines; l++) {
             for (int i = 0; i < len; i++) {
-                long R = 0, G = 0, B = 0;
+                long R = 0, G = 0, B = 0, A = 0;
                 int cnt = 0;
                 for (int k = -rad; k <= rad; k++) {
                     int j = Math.max(0, Math.min(len - 1, i + k));
                     int p = horiz ? src[l * w + j] : src[j * w + l];
-                    R += (p >> 16) & 255;
-                    G += (p >> 8) & 255;
-                    B += p & 255;
+                    int al = p >>> 24;
+                    A += al;
+                    R += (long) ((p >> 16) & 255) * al;
+                    G += (long) ((p >> 8) & 255) * al;
+                    B += (long) (p & 255) * al;
                     cnt++;
                 }
-                int v = (int) (R / cnt) << 16 | (int) (G / cnt) << 8 | (int) (B / cnt);
+                int v = avgColor(R, G, B, A, cnt);
                 if (horiz) dst[l * w + i] = v;
                 else dst[i * w + l] = v;
             }

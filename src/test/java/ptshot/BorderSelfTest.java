@@ -105,6 +105,35 @@ public class BorderSelfTest {
         check("own canvas colour survives save / load", rc.frame != null && !rc.frame.noCanvas && own.canvas.equals(rc.frame.canvas));
         check("signature changes with the canvas", !Store.signature(2, 900, clear, blocks).equals(Store.signature(2, 900, null, blocks)) && !Store.signature(2, 900, own, blocks).equals(Store.signature(2, 900, clear, blocks)));
 
+        // ---- pixelate / blur on a transparent canvas must not turn into black blocks
+        java.awt.image.BufferedImage orange = new java.awt.image.BufferedImage(200, 100, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D og = orange.createGraphics();
+        og.setColor(new Color(255, 140, 0));
+        og.fillRect(0, 0, 200, 100);
+        og.setColor(Color.BLUE);
+        og.fillRect(20, 20, 60, 30);
+        og.dispose();
+        for (Annotation.Type ty : new Annotation.Type[]{Annotation.Type.PIXELATE, Annotation.Type.BLUR}) {
+            Block ib = Block.image(orange);
+            ib.imageMaxWidth = 200;
+            Annotation fa = Annotation.createFree(ty, 100, 50);
+            fa.fx = 0;
+            fa.fy = 0;
+            fa.fw = 200;
+            fa.fh = 100;
+            fa.strength = 10;
+            ib.annotations.add(fa);
+            List<Block> one2 = new ArrayList<>();
+            one2.add(ib);
+            Renderer.Result tr2 = Renderer.renderFull(one2, st, 2, 900, clear);
+            int cx = tr2.layers.get(0).body.x + tr2.layers.get(0).body.width - 20, cy = tr2.layers.get(0).body.y + tr2.layers.get(0).body.height - 20;
+            int px = tr2.image.getRGB(cx, cy);
+            check(ty + " on a transparent canvas keeps the colours (" + Integer.toHexString(px) + ")", (px >>> 24) == 255 && ((px >> 16) & 255) > 200 && ((px >> 8) & 255) > 100 && (px & 255) < 80);
+            Renderer.Result op2 = Renderer.renderFull(one2, st, 2, 900, null);
+            int q = op2.image.getRGB(op2.layers.get(0).body.x + op2.layers.get(0).body.width - 20, op2.layers.get(0).body.y + op2.layers.get(0).body.height - 20);
+            check(ty + " on the normal canvas is unchanged", (q >>> 24) == 255 && ((q >> 16) & 255) > 200);
+        }
+
         System.out.println(fails == 0 ? "\nALL PASSED" : "\n" + fails + " FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }
