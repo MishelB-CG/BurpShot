@@ -605,6 +605,8 @@ For PoCs that were **not** run through Burp: a terminal window look-alike with y
 
 ![Terminal layer](docs/images/24-terminal-layer.png)
 
+Text in any script works (Hebrew, Arabic, Cyrillic, Greek, Thai, Chinese, Japanese ...): characters the chosen font has no glyph for are drawn with an installed font that has them, and right-to-left text is laid out right to left. This applies to every layer type, not only terminals.
+
 1. Click **Terminal** in the palette and choose a colour scheme.
 2. In the **Content** tab, paste your command output (replace the sample text).
 3. Pick **Dark** or **Light** with *Theme*, and adjust the look with the Terminal bar.

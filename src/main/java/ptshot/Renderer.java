@@ -66,7 +66,7 @@ final class Renderer {
         Color canvas = Color.WHITE;
 
         double sw(Font f, String s) {
-            return s.isEmpty() ? 0 : f.getStringBounds(s, frc).getWidth();
+            return Glyphs.width(f, frc, s);
         }
 
         int off(int free, int align) {
@@ -523,7 +523,7 @@ final class Renderer {
             double x0 = bx + a.bpad;
             if (v.s < 0) {
                 g.setColor(a.base);
-                g.drawString(v.text, (float) x0, base);
+                Glyphs.draw(g, g.getFont(), v.text, (float) ((float) x0), (float) (base));
                 continue;
             }
             int n = v.e - v.s, len = v.text.length(), k = 0;
@@ -547,7 +547,7 @@ final class Renderer {
                 }
                 g.setColor(fc);
                 g.setFont(bd ? a.bf.deriveFont(Font.BOLD) : a.bf);
-                g.drawString(seg, (float) sx, base);
+                Glyphs.draw(g, g.getFont(), seg, (float) ((float) sx), (float) (base));
                 if (u) g.fillRect((int) Math.floor(sx), (int) (base + a.lineH * 0.1), (int) Math.ceil(sw), Math.max(1, a.lineH / 16));
                 k = j;
             }
@@ -580,9 +580,9 @@ final class Renderer {
                 g.fillOval(cx + i * (int) Math.round(20 * u) - r, cy - r, 2 * r, 2 * r);
             }
             g.setColor(txt);
-            g.drawString(name, bx + (w - fm.stringWidth(name)) / 2, ty);
+            Glyphs.draw(g, g.getFont(), name, (float) (bx + (w - fm.stringWidth(name)) / 2), (float) (ty));
         } else if (style.equals("LINUX")) {
-            g.drawString(name, bx + (w - fm.stringWidth(name)) / 2, ty);
+            Glyphs.draw(g, g.getFont(), name, (float) (bx + (w - fm.stringWidth(name)) / 2), (float) (ty));
             int r = (int) Math.round(8 * u), cx = bx + w - (int) Math.round(22 * u), cy = by + h / 2;
             g.setColor(dark ? new Color(80, 80, 80) : new Color(200, 200, 200));
             g.fillOval(cx - r, cy - r, 2 * r, 2 * r);
@@ -592,7 +592,7 @@ final class Renderer {
             g.drawLine(cx - d, cy - d, cx + d, cy + d);
             g.drawLine(cx - d, cy + d, cx + d, cy - d);
         } else {
-            g.drawString(name, bx + (int) Math.round(14 * u), ty);
+            Glyphs.draw(g, g.getFont(), name, (float) (bx + (int) Math.round(14 * u)), (float) (ty));
             int bw = (int) Math.round(46 * u), cy = by + h / 2, s = (int) Math.round(5 * u);
             g.setStroke(new BasicStroke((float) Math.max(1.0, 1.2 * u)));
             int x3 = bx + w - bw / 2, x2 = bx + w - bw - bw / 2, x1 = bx + w - 2 * bw - bw / 2;
@@ -670,7 +670,7 @@ final class Renderer {
             List<String> row = a.rows.get(r);
             g.setColor(r == 0 ? new Color(60, 60, 60) : a.base);
             for (int c = 0; c < row.size() && c < a.colX.length; c++) {
-                g.drawString(row.get(c), (float) (bx + a.colX[c] + a.padX), (float) (by + r * a.rowH + a.padY + a.asc));
+                Glyphs.draw(g, g.getFont(), row.get(c), (float) ((float) (bx + a.colX[c] + a.padX)), (float) ((float) (by + r * a.rowH + a.padY + a.asc)));
             }
         }
     }
@@ -776,7 +776,7 @@ final class Renderer {
         if (a.label != null) {
             g.setFont(a.lf);
             g.setColor(a.lcol);
-            g.drawString(a.label, (float) a.labelX(), (float) (a.y + a.labelAsc));
+            Glyphs.draw(g, g.getFont(), a.label, (float) ((float) a.labelX()), (float) ((float) (a.y + a.labelAsc)));
         }
         Border bd = a.b.border != null && !a.b.border.isNone() ? a.b.border : null;
         if (bd == null) {
@@ -824,7 +824,7 @@ final class Renderer {
             double x0 = bx + a.bpad;
             if (a.colors == null || v.s < 0) {
                 g.setColor(a.base);
-                g.drawString(v.text, (float) x0, base);
+                Glyphs.draw(g, g.getFont(), v.text, (float) ((float) x0), (float) (base));
                 continue;
             }
             int n = v.e - v.s, len = v.text.length(), k = 0;
@@ -833,7 +833,7 @@ final class Renderer {
                 int j = k + 1;
                 while (j < len && (j < n ? a.colors[v.s + j] : a.base).equals(c)) j++;
                 g.setColor(c);
-                g.drawString(v.text.substring(k, j), (float) (x0 + a.sw(a.bf, v.text.substring(0, k))), base);
+                Glyphs.draw(g, g.getFont(), v.text.substring(k, j), (float) ((float) (x0 + a.sw(a.bf, v.text.substring(0, k)))), (float) (base));
                 k = j;
             }
         }

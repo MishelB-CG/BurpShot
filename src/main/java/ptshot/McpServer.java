@@ -40,7 +40,7 @@ import static ptshot.McpJson.tidy;
  */
 final class McpServer {
     static final int PORT = 6789;
-    static final String VERSION = "0.4.10";
+    static final String VERSION = "0.4.11";
     private static final String PATH = "/mcp";
     private static final int MAX_BODY = 48 << 20, MAX_TEXT_OUT = 1 << 20;
     private static final String[] PROTOCOLS = {"2025-06-18", "2025-03-26", "2024-11-05"};

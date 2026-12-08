@@ -338,6 +338,25 @@ final class CapturePanel extends JPanel {
 
         ta = new JTextArea();
         ta.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        ta.getDocument().addDocumentListener(new DocumentListener() { // text in any script: switch to a font that has its glyphs
+            private boolean queued;
+            void ch() {
+                if (queued) return;
+                queued = true;
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    queued = false;
+                    Font cur = ta.getFont(); // keep the size the UI gave it (Burp scales it); only the family may change
+                    Object keep = ta.getClientProperty("ptshot.baseFamily");
+                    String fam = keep instanceof String ? (String) keep : cur.getFamily();
+                    ta.putClientProperty("ptshot.baseFamily", fam);
+                    Font want = Glyphs.coverFont(new Font(fam, cur.getStyle(), cur.getSize()), ta.getText());
+                    if (!want.getFamily().equals(cur.getFamily())) ta.setFont(want);
+                });
+            }
+            @Override public void insertUpdate(DocumentEvent e) { ch(); }
+            @Override public void removeUpdate(DocumentEvent e) { ch(); }
+            @Override public void changedUpdate(DocumentEvent e) { ch(); }
+        });
         ta.setCaret(new DefaultCaret() {
             @Override
             public void setSelectionVisible(boolean v) {
