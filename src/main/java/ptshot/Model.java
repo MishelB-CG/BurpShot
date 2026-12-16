@@ -655,6 +655,7 @@ final class Settings {
     int wrapCols = 100, maxLines = 30;
     double labelRatio = 1.4; // label size = body size x ratio (0 = use the fixed size of the label font)
     int maxWidth = 900;   // max screenshot width in 1x pixels (0 = unlimited)
+    int maxHeight;        // max screenshot height in 1x pixels (0 = unlimited)
     boolean wrap = true;
     double scale = 2.0;
     Color[] syn = {new Color(0, 0, 128), new Color(0, 128, 0), new Color(0, 0, 255), new Color(0, 0, 205),
@@ -695,6 +696,7 @@ final class Settings {
         m.put("maxLines", "" + maxLines);
         m.put("wrap", "" + wrap);
         m.put("maxWidth", "" + maxWidth);
+        m.put("maxHeight", "" + maxHeight);
         m.put("labelRatio", "" + labelRatio);
         m.put("scale", "" + scale);
         for (int i = 0; i < syn.length; i++) m.put("syn" + i, hex(syn[i]));
@@ -723,6 +725,7 @@ final class Settings {
         wrapCols = clampI(wrapCols, 0, 500);
         maxLines = clampI(maxLines, 0, 600);
         maxWidth = clampI(maxWidth, 0, 5000);
+        maxHeight = clampI(maxHeight, 0, 20000);
         if (!(labelRatio >= 0) || labelRatio > 4) labelRatio = 1.4;
         if (!(scale >= 1) || scale > 4) scale = 2.0;
     }
@@ -742,6 +745,7 @@ final class Settings {
         maxLines = o.maxLines;
         labelRatio = o.labelRatio;
         maxWidth = o.maxWidth;
+        maxHeight = o.maxHeight;
         wrap = o.wrap;
         scale = o.scale;
         for (int i = 0; i < syn.length; i++) syn[i] = o.syn[i];
@@ -767,6 +771,7 @@ final class Settings {
         wrapCols = num(g.apply("wrapCols"), wrapCols);
         maxLines = num(g.apply("maxLines"), maxLines);
         maxWidth = num(g.apply("maxWidth"), maxWidth);
+        maxHeight = num(g.apply("maxHeight"), maxHeight);
         try {
             if (g.apply("labelRatio") != null) labelRatio = Double.parseDouble(g.apply("labelRatio"));
         } catch (Exception ignored) {

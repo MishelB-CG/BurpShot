@@ -642,6 +642,12 @@ scheme and recolour by hand. A terminal can be moved, resized (width) and croppe
   preferring natural break points (after spaces and `& , ; / ? = - ) ] }`); blocks placed beside each other share the width; images shrink.
   *Wrap at columns* (Style & layout) still applies on top - the narrower wins. *Wrap long lines* off cuts lines with `...` instead.
   A layer with a manual width ignores both.
+* **Max height (px)** in the preview toolbar (default `0` = unlimited, also in Global settings) keeps a long request / response from making
+  the image too tall. Text layers (request, response, text, terminal) are trimmed to `...` with the same line budget, so short ones stay whole.
+  The first line and every line with an attached box, arrow or redaction is kept. If that is not enough, images shrink. The text itself is not
+  changed: raise or clear the limit and it all comes back. The status line says what was trimmed. Free (unattached) boxes and arrows do not
+  move with the text, so set the limit before placing them. With a free pixelate / blur element or a drawing in the capture nothing is trimmed,
+  so that nothing hidden gets uncovered. Tables are not shortened.
 * **Output scale** (1x - 4x) is the pixel density of the exported PNG. 2x is crisp in reports without huge files.
 * The status line warns when the image is very tall (lower *Max lines* or hide headers) or wide (set a max width).
 * **Copy image**, **Save PNG...** and **Preview window** all export exactly what the preview shows.

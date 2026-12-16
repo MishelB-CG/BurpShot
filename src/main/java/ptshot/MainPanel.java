@@ -174,7 +174,9 @@ final class MainPanel extends JPanel {
     private final Persist.Sink sink = new Persist.Sink() {
         public void loaded(String id, Store.Restored r) {
             if (closing || r.blocks.isEmpty()) return;
-            addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, false, id, false).setFrame(r.frame);
+            CapturePanel cp = addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, false, id, false);
+            cp.setMaxHeight(r.maxHeight);
+            cp.setFrame(r.frame);
         }
 
         public void state(int locked, String message) {
@@ -232,7 +234,7 @@ final class MainPanel extends JPanel {
             if (!(c instanceof CapturePanel)) continue;
             CapturePanel cp = (CapturePanel) c;
             order.add(cp.captureId);
-            if (dirty.contains(cp)) store.save(new Persist.Snap(cp.captureId, tabs.getTitleAt(i), cp.scale(), cp.maxWidth(), cp.frame(), cp.blocks()));
+            if (dirty.contains(cp)) store.save(cp.persistSnap(tabs.getTitleAt(i)));
         }
         dirty.clear();
         if (indexDirty) {
@@ -248,7 +250,7 @@ final class MainPanel extends JPanel {
             Component c = tabs.getComponentAt(i);
             if (c instanceof CapturePanel) {
                 CapturePanel cp = (CapturePanel) c;
-                l.add(new Persist.Snap(cp.captureId, tabs.getTitleAt(i), cp.scale(), cp.maxWidth(), cp.frame(), cp.blocks()));
+                l.add(cp.persistSnap(tabs.getTitleAt(i)));
             }
         }
         return l;
@@ -270,7 +272,9 @@ final class MainPanel extends JPanel {
 
     /** Opens an imported capture archive as a new tab. */
     void openImported(Store.Restored r) {
-        addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, true, null, true).setFrame(r.frame);
+        CapturePanel cp = addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, true, null, true);
+        cp.setMaxHeight(r.maxHeight);
+        cp.setFrame(r.frame);
     }
 
     /**
@@ -321,6 +325,7 @@ final class MainPanel extends JPanel {
             int i = tabs.indexOfComponent(holder[0]);
             return i < 0 ? "capture" : tabs.getTitleAt(i);
         };
+        if (fresh) holder[0].setMaxHeight(st.maxHeight);
         themer.accept(holder[0]);
         tabs.addTab(title, holder[0]);
         tabs.setTabComponentAt(tabs.indexOfComponent(holder[0]), tabHeader(title, holder[0]));

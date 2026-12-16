@@ -68,7 +68,7 @@ final class SettingsDialog {
 
         JSpinner sw = spin(st.sepWidth, 1, 20), mg = spin(st.margin, 0, 100), rg = spin(st.rowGap, 0, 100),
                 cg = spin(st.colGap, 0, 200), lg = spin(st.labelGap, 0, 50), wc = spin(st.wrapCols, 0, 500),
-                ml = spin(st.maxLines, 0, 600), mwd = spin(st.maxWidth, 0, 5000);
+                ml = spin(st.maxLines, 0, 600), mwd = spin(st.maxWidth, 0, 5000), mhd = spin(st.maxHeight, 0, 20000);
         JSpinner sc = new JSpinner(new SpinnerNumberModel(st.scale, 1.0, 4.0, 0.5));
         JCheckBox wrap = new JCheckBox("Wrap long lines by default (off = cut with ...)", st.wrap);
         sw.addChangeListener(e -> {
@@ -103,6 +103,10 @@ final class SettingsDialog {
             st.scale = ((Number) sc.getValue()).doubleValue();
             changed.run();
         });
+        mhd.addChangeListener(e -> {
+            st.maxHeight = (Integer) mhd.getValue();
+            changed.run();
+        });
         mwd.addChangeListener(e -> {
             st.maxWidth = (Integer) mwd.getValue();
             changed.run();
@@ -119,6 +123,7 @@ final class SettingsDialog {
         f.row("Gap between label and body", lg);
         f.span(Txt.heading("Defaults for NEW captures", " (existing blocks keep their own values)"));
         f.row("Max screenshot width px (0 = off)", mwd);
+        f.row("Max screenshot height px (0 = off)", mhd);
         f.row("Wrap at columns (0 = off)", wc);
         f.row("Max lines per block (0 = all)", ml);
         f.span(wrap);

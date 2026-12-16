@@ -217,6 +217,7 @@ final class McpTools {
         m.put("selected", cp == panel.selectedCapture());
         m.put("scale", cp.scale());
         m.put("max_width", cp.maxWidth());
+        m.put("max_height", cp.maxHeight());
         Border f = cp.frame();
         m.put("transparent_background", f != null && f.noCanvas);
         m.put("background_color", f != null && f.canvas != null ? hex(f.canvas) : null);

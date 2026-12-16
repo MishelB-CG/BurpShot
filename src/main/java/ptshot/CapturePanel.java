@@ -63,7 +63,7 @@ final class CapturePanel extends JPanel {
     private Block cur;
     private boolean loading;
     private double scale;
-    private int maxWidth;
+    private int maxWidth, maxHeight;
     private Border frame;   // border / curvature / shadow around the whole capture
     private BufferedImage last;
     /** Stable id of this capture in the saved data (set by the tab container). */
@@ -74,14 +74,14 @@ final class CapturePanel extends JPanel {
     private final javax.swing.Timer timer;
     private final JLabel status = new JLabel(" ");
     private JTabbedPane tabs;
-    private JSpinner scaleSpin, widthSpin;
+    private JSpinner scaleSpin, widthSpin, heightSpin;
     private JButton undoBtn, redoBtn;
 
     // undo / redo
     private static final class Snap {
         final List<Block> blocks = new ArrayList<>();
         double scale;
-        int maxWidth, sel;
+        int maxWidth, maxHeight, sel;
         Border frame;
         String sig;
     }
@@ -628,6 +628,12 @@ final class CapturePanel extends JPanel {
             maxWidth = ival(widthSpin);
             refresh();
         });
+        heightSpin = ispin(maxHeight, 0, 20000, 50);
+        heightSpin.setToolTipText("Maximum screenshot height in pixels (at 1x). Long text is trimmed to \"...\" (boxed lines are kept), then images shrink. 0 = unlimited.");
+        heightSpin.addChangeListener(e -> {
+            maxHeight = ival(heightSpin);
+            refresh();
+        });
         undoBtn = btn("\u21b6 Undo", "Undo (Ctrl/Cmd+Z)", e -> undo());
         redoBtn = btn("\u21b7 Redo", "Redo (Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z)", e -> redo());
         row1.add(undoBtn);
@@ -644,6 +650,8 @@ final class CapturePanel extends JPanel {
         row2.add(scaleSpin);
         row2.add(new JLabel("Max width (px, 0 = off)"));
         row2.add(widthSpin);
+        row2.add(new JLabel("Max height (px, 0 = off)"));
+        row2.add(heightSpin);
         bar.add(row1);
         bar.add(row2);
         bar.add(buildToolOptions());
@@ -1143,9 +1151,10 @@ final class CapturePanel extends JPanel {
         }
         s.scale = scale;
         s.maxWidth = maxWidth;
+        s.maxHeight = maxHeight;
         s.frame = frame == null ? null : frame.copy();
         s.sel = list.getSelectedIndex();
-        s.sig = Store.signature(scale, maxWidth, frame, blocks());
+        s.sig = Store.signature(scale, maxWidth, maxHeight, frame, blocks());
         return s;
     }
 
@@ -1169,7 +1178,7 @@ final class CapturePanel extends JPanel {
             committed = snap();
             return;
         }
-        if (Store.signature(scale, maxWidth, frame, blocks()).equals(committed.sig)) return;
+        if (Store.signature(scale, maxWidth, maxHeight, frame, blocks()).equals(committed.sig)) return;
         undo.push(committed);
         // at most 100 steps, and at most ~200 MB of text in them (every step of a multi-megabyte body is a full copy of it)
         while (undo.size() > 100 || (undo.size() > 1 && historyBytes() > (200L << 20))) undo.removeLast();
@@ -1198,9 +1207,11 @@ final class CapturePanel extends JPanel {
         histTimer.stop();
         scale = s.scale;
         maxWidth = s.maxWidth;
+        maxHeight = s.maxHeight;
         frame = s.frame == null ? null : s.frame.copy();
         scaleSpin.setValue(scale);
         widthSpin.setValue(maxWidth);
+        heightSpin.setValue(maxHeight);
         model.clear();
         for (Block b : s.blocks) model.addElement(b.duplicate()); // history entries stay immutable
         int i = Math.min(s.sel, model.size() - 1);
@@ -1375,6 +1386,23 @@ final class CapturePanel extends JPanel {
     }
 
     /** Sets the capture border when a saved capture is opened (not an edit: nothing is marked as changed). */
+    int maxHeight() {
+        return maxHeight;
+    }
+
+    /** For a capture that was just created or loaded: sets the limit without making an undo step of its own. */
+    void setMaxHeight(int h) {
+        maxHeight = Math.max(0, Math.min(20000, h));
+        heightSpin.setValue(maxHeight);
+        maxHeight = ival(heightSpin);
+    }
+
+    Persist.Snap persistSnap(String title) {
+        Persist.Snap s = new Persist.Snap(captureId, title, scale, maxWidth, frame, blocks());
+        s.maxHeight = maxHeight;
+        return s;
+    }
+
     void setFrame(Border f) {
         frame = f == null || f.isNone() ? null : f.copy();
         renderNow();
@@ -2297,13 +2325,14 @@ final class CapturePanel extends JPanel {
     }
 
     BufferedImage renderNow() {
-        Renderer.Result res = Renderer.renderFull(blocks(), st, scale, maxWidth, frame);
+        Renderer.Result res = Renderer.renderFull(blocks(), st, scale, maxWidth, maxHeight, frame);
         lastRes = res;
         last = res.image;
         preview.setResult(res);
         if (winPanel != null) winPanel.setImage(last);
         int lw = (int) Math.round(last.getWidth() / scale), lh = (int) Math.round(last.getHeight() / scale);
         String warn = (lh > 1400) ? "   |   Tall screenshot - lower max lines or drop some headers" : (maxWidth == 0 && lw > 1200) ? "   |   Wide screenshot - set a max width to wrap it" : "";
+        if (res.heightNote != null) warn = "   |   " + res.heightNote;
         status.setText("Output: " + last.getWidth() + " x " + last.getHeight() + " px (scale " + scale + "x)" + warn);
         return last;
     }
@@ -2374,6 +2403,7 @@ final class CapturePanel extends JPanel {
         BufferedImage img = renderNow();
         String title = titleSupplier.get();
         Persist.Snap snap = new Persist.Snap(captureId == null ? java.util.UUID.randomUUID().toString() : captureId, title, scale, maxWidth, frame, blocks());
+        snap.maxHeight = maxHeight;
         ShareDialog.open(Ui.window(this), img, snap, ShareDialog.suggestedName(title));
     }
 
@@ -2457,6 +2487,10 @@ final class CapturePanel extends JPanel {
     void agentSetMaxWidth(int w) {
         widthSpin.setValue(Math.max(0, Math.min(5000, w)));
         maxWidth = ival(widthSpin);
+    }
+
+    void agentSetMaxHeight(int h) {
+        setMaxHeight(h);
     }
 
     void agentSetFrame(Border f) {

@@ -65,6 +65,7 @@ final class Persist {
         final String id, title;
         final double scale;
         final int maxWidth;
+        int maxHeight;
         final List<Block> blocks;
         final Border frame;   // border around the whole capture (null = none)
 
@@ -300,7 +301,7 @@ final class Persist {
         if (cannotSave()) return false;
         io.execute(() -> {
             try {
-                backend.write(s.id, seal(CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.frame, s.blocks, null)));
+                backend.write(s.id, seal(CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.maxHeight, s.frame, s.blocks, null)));
             } catch (Throwable t) {
                 report("Saving a capture failed: " + safe(t));
             }
@@ -367,7 +368,7 @@ final class Persist {
     private void rewriteAll(List<Snap> all) throws IOException {
         List<String> ids = new ArrayList<>();
         for (Snap s : all) {
-            backend.write(s.id, seal(CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.frame, s.blocks, null)));
+            backend.write(s.id, seal(CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.maxHeight, s.frame, s.blocks, null)));
             ids.add(s.id);
         }
         for (String id : lockedIds()) if (!ids.contains(id)) ids.add(id);
@@ -565,7 +566,7 @@ final class Persist {
                 CaptureBackend old = backend;
                 List<String> ids = new ArrayList<>();
                 for (Snap s : all) {
-                    nb.write(s.id, seal(CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.frame, s.blocks, null)));
+                    nb.write(s.id, seal(CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.maxHeight, s.frame, s.blocks, null)));
                     ids.add(s.id);
                 }
                 for (String id : lockedIds()) { // not decrypted: carried over as they are
@@ -592,7 +593,7 @@ final class Persist {
 
     /** A capture as one file: the archive, encrypted with the vault password when {@code encryptIt}. Slow: call off the Swing thread. */
     byte[] exportArchive(Snap s, byte[] outputPng, boolean encryptIt) throws IOException {
-        byte[] zip = CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.blocks, outputPng);
+        byte[] zip = CaptureArchive.pack(s.id, s.title, s.scale, s.maxWidth, s.maxHeight, s.frame, s.blocks, outputPng);
         if (!encryptIt) return zip;
         if (!vault.isUnlocked()) throw new IOException("Enter your password first (Storage settings).");
         return vault.encrypt(zip);

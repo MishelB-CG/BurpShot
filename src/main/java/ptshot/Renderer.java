@@ -134,6 +134,7 @@ final class Renderer {
         final List<Geo> geo;
         final List<Layer> layers;
         final double scale;
+        String heightNote;   // what the height limit did (null = nothing to report)
 
         Result(BufferedImage image, List<Geo> geo, List<Layer> layers, double scale) {
             this.image = image;
@@ -158,6 +159,11 @@ final class Renderer {
 
     /** @param frame border / curvature / shadow around the whole capture (null = none) */
     static Result renderFull(List<Block> blocks, Settings st, double S, int maxWidth, Border frame) {
+        return renderFull(blocks, st, S, maxWidth, 0, frame);
+    }
+
+    /** @param maxHeight maximum image height in 1x pixels (0 = unlimited); long text is trimmed to "..." and images shrink to fit. */
+    static Result renderFull(List<Block> blocks, Settings st, double S, int maxWidth, int maxHeight, Border frame) {
         BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
         Graphics2D mg = scratch.createGraphics();
         hints(mg);
@@ -213,56 +219,24 @@ final class Renderer {
             return new Result(e, new ArrayList<Geo>(), new ArrayList<Layer>(), S);
         }
 
-        int inner = 0;
-        for (List<Laid> r : rows) {
-            int w = 0;
-            for (Laid a : r) w += a.w;
-            w += colGap * (r.size() - 1);
-            inner = Math.max(inner, w);
-        }
-        int W = inner + 2 * margin;
-        final int ruleW = W;
         List<Rule> rules = new ArrayList<>();
-        int y = margin;
-        for (int ri = 0; ri < rows.size(); ri++) {
-            List<Laid> r = rows.get(ri);
-            int rowH = 0;
-            for (Laid a : r) rowH = Math.max(rowH, a.h);
-            int x = margin;
-            for (int j = 0; j < r.size(); j++) {
-                Laid a = r.get(j);
-                a.y = y;
-                a.x = x;
-                if (r.size() == 1 && a.b.align != 0) a.x = margin + a.off(inner - a.w, a.b.align);
-                x += a.w + colGap;
-                if (j < r.size() - 1 && a.b.separatorAfter) {
-                    int sw = sepPx(a.b, st, S);
-                    rules.add(new Rule(a.x + a.w + (colGap - sw) / 2, y, sw, rowH, sepColor(a.b, st)));
-                }
-            }
-            y += rowH;
-            if (ri < rows.size() - 1) {
-                Block last = r.get(r.size() - 1).b;
-                if (last.separatorAfter) {
-                    int sw = sepPx(last, st, S);
-                    y += rowGap;
-                    rules.add(new Rule(0, y, ruleW, sw, sepColor(last, st)));
-                    y += sw + rowGap;
+        int[] size = place(rows, all, st, S, margin, rowGap, colGap, rules);
+        String heightNote = null;
+        if (maxHeight > 0) {
+            int pad = frame != null && !frame.strokeNone() && frame.shadow > 0 ? frame.blurPx(S) + frame.offsetPx(S) + 1 : 0;
+            int limit = px(maxHeight, S) - 2 * pad;
+            if (size[1] > limit) {
+                if (hidesByPosition(blocks)) {
+                    heightNote = "Height limit not applied: free pixelate / blur elements or drawings would end up over the wrong text";
                 } else {
-                    y += rowGap;
+                    heightNote = fitHeight(rows, all, st, S, margin, rowGap, colGap, limit);
+                    rules.clear();
+                    size = place(rows, all, st, S, margin, rowGap, colGap, rules);
                 }
             }
         }
-        // manual layer moves (clamped to the canvas); the canvas grows to hold layers dragged past the edge
-        int right = W, bottom = y + margin;
-        for (Laid a : all) {
-            a.x = Math.max(0, a.x + px(a.b.offX, S));
-            a.y = Math.max(0, a.y + px(a.b.offY, S));
-            right = Math.max(right, a.x + a.w + margin);
-            bottom = Math.max(bottom, a.y + a.h + margin);
-        }
-        W = right;
-        int H = bottom;
+        int W = size[0];
+        int H = size[1];
         for (Laid a : ovs) {
             a.x = Math.max(0, px(a.b.offX, S));
             a.y = Math.max(0, px(a.b.offY, S));
@@ -333,7 +307,195 @@ final class Renderer {
                 }
             }
         }
-        return new Result(out, geo, layers, S);
+        Result res = new Result(out, geo, layers, S);
+        res.heightNote = heightNote;
+        return res;
+    }
+
+    // ------------------------------------------------------------------ placing and height limit
+
+    /** Positions every row and layer; returns {width, height} of the canvas. */
+    private static int[] place(List<List<Laid>> rows, List<Laid> all, Settings st, double S, int margin, int rowGap, int colGap, List<Rule> rules) {
+        int inner = 0;
+        for (List<Laid> r : rows) {
+            int w = 0;
+            for (Laid a : r) w += a.w;
+            w += colGap * (r.size() - 1);
+            inner = Math.max(inner, w);
+        }
+        int W = inner + 2 * margin;
+        final int ruleW = W;
+        int y = margin;
+        for (int ri = 0; ri < rows.size(); ri++) {
+            List<Laid> r = rows.get(ri);
+            int rowH = 0;
+            for (Laid a : r) rowH = Math.max(rowH, a.h);
+            int x = margin;
+            for (int j = 0; j < r.size(); j++) {
+                Laid a = r.get(j);
+                a.y = y;
+                a.x = x;
+                if (r.size() == 1 && a.b.align != 0) a.x = margin + a.off(inner - a.w, a.b.align);
+                x += a.w + colGap;
+                if (j < r.size() - 1 && a.b.separatorAfter) {
+                    int sw = sepPx(a.b, st, S);
+                    rules.add(new Rule(a.x + a.w + (colGap - sw) / 2, y, sw, rowH, sepColor(a.b, st)));
+                }
+            }
+            y += rowH;
+            if (ri < rows.size() - 1) {
+                Block last = r.get(r.size() - 1).b;
+                if (last.separatorAfter) {
+                    int sw = sepPx(last, st, S);
+                    y += rowGap;
+                    rules.add(new Rule(0, y, ruleW, sw, sepColor(last, st)));
+                    y += sw + rowGap;
+                } else {
+                    y += rowGap;
+                }
+            }
+        }
+        // manual layer moves (clamped to the canvas); the canvas grows to hold layers dragged past the edge
+        int right = W, bottom = y + margin;
+        for (Laid a : all) {
+            a.x = Math.max(0, a.x + px(a.b.offX, S));
+            a.y = Math.max(0, a.y + px(a.b.offY, S));
+            right = Math.max(right, a.x + a.w + margin);
+            bottom = Math.max(bottom, a.y + a.h + margin);
+        }
+        return new int[]{right, bottom};
+    }
+
+    /** Free redactions and drawings sit at fixed canvas positions: trimming text under them could uncover what they hide. */
+    private static boolean hidesByPosition(List<Block> blocks) {
+        for (Block b : blocks) {
+            if (b.overlay) return true;
+            for (Annotation an : b.annotations) {
+                if (an.free && (an.type == Annotation.Type.PIXELATE || an.type == Annotation.Type.BLUR)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static final int MIN_LINES = 3;
+
+    /** Shortens long text layers (same line budget for all), then shrinks images, until the canvas is at most {@code limit} high. */
+    private static String fitHeight(List<List<Laid>> rows, List<Laid> all, Settings st, double S, int margin, int rowGap, int colGap, int limit) {
+        List<Laid> texts = new ArrayList<>();
+        List<List<VLine>> full = new ArrayList<>();
+        List<boolean[]> keep = new ArrayList<>();
+        int longest = 0;
+        for (Laid a : all) {
+            if (a.rows != null || a.img != null || a.lines.isEmpty()) continue;
+            texts.add(a);
+            full.add(new ArrayList<>(a.lines));
+            keep.add(marked(a));
+            longest = Math.max(longest, a.lines.size());
+        }
+        int lo = MIN_LINES, hi = Math.max(MIN_LINES, longest), best = MIN_LINES;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            for (int i = 0; i < texts.size(); i++) trim(texts.get(i), full.get(i), keep.get(i), mid);
+            if (place(rows, all, st, S, margin, rowGap, colGap, new ArrayList<Rule>())[1] <= limit) {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        int hidden = 0;
+        for (int i = 0; i < texts.size(); i++) hidden += trim(texts.get(i), full.get(i), keep.get(i), best);
+        boolean shrunk = false;
+        if (place(rows, all, st, S, margin, rowGap, colGap, new ArrayList<Rule>())[1] > limit) {
+            List<Laid> imgs = new ArrayList<>();
+            for (Laid a : all) if (a.img != null && a.b.imageW <= 0) imgs.add(a); // a size set by hand stays
+            int[][] size = new int[imgs.size()][];
+            for (int i = 0; i < size.length; i++) size[i] = new int[]{imgs.get(i).imgW, imgs.get(i).imgH};
+            double min = 0.25, max = 1, k = min;
+            for (int step = 0; step < 12 && !imgs.isEmpty(); step++) {
+                double mid = (min + max) / 2;
+                scaleImages(imgs, size, mid);
+                if (place(rows, all, st, S, margin, rowGap, colGap, new ArrayList<Rule>())[1] <= limit) {
+                    k = mid;
+                    min = mid;
+                } else {
+                    max = mid;
+                }
+            }
+            scaleImages(imgs, size, k);
+            shrunk = !imgs.isEmpty();
+        }
+        boolean over = place(rows, all, st, S, margin, rowGap, colGap, new ArrayList<Rule>())[1] > limit;
+        String note = (hidden > 0 ? hidden + " lines trimmed" : "") + (shrunk ? (hidden > 0 ? ", " : "") + "images shrunk" : "")
+                + (hidden > 0 || shrunk ? " to fit the height limit" : "");
+        if (over) note = (note.isEmpty() ? "" : note + "; ") + "still taller than the limit (marked lines, tables and manual sizes are kept)";
+        return note.isEmpty() ? null : note;
+    }
+
+    private static void scaleImages(List<Laid> imgs, int[][] size, double k) {
+        for (int i = 0; i < imgs.size(); i++) {
+            Laid a = imgs.get(i);
+            a.imgW = Math.max(1, (int) Math.round(size[i][0] * k));
+            a.imgH = Math.max(1, (int) Math.round(size[i][1] * k));
+            a.boxW = a.imgW;
+            a.boxH = a.imgH;
+            resize(a);
+        }
+    }
+
+    private static void resize(Laid a) {
+        a.w = Math.max(a.labelW, a.boxW);
+        a.h = (a.label != null ? a.labelH + (a.boxH > 0 ? a.labelGap : 0) : 0) + a.boxH;
+    }
+
+    /** Lines that must stay: the first one and every line a box / arrow / redaction is anchored to. */
+    private static boolean[] marked(Laid a) {
+        boolean[] k = new boolean[a.lines.size()];
+        k[0] = true;
+        String shown = a.b.shown();
+        for (Annotation an : a.b.annotations) {
+            if (an.free || an.anchor == null || an.anchor.isEmpty()) continue;
+            int s = nth(shown, an.anchor, an.occurrence);
+            if (s < 0) continue;
+            int e = s + an.anchor.length();
+            for (int i = 0; i < k.length; i++) {
+                VLine v = a.lines.get(i);
+                if (v.s >= 0 && Math.max(s, v.s) < Math.min(e, v.e)) k[i] = true;
+            }
+        }
+        return k;
+    }
+
+    /** Keeps the marked lines plus lines from the top up to {@code cap}; each gap becomes one "...". Returns the lines hidden. */
+    private static int trim(Laid a, List<VLine> full, boolean[] marked, int cap) {
+        int n = full.size();
+        boolean[] show = marked.clone();
+        int used = 0;
+        for (boolean m : show) if (m) used++;
+        for (int i = 0; i < n && used < cap; i++) {
+            if (!show[i]) {
+                show[i] = true;
+                used++;
+            }
+        }
+        for (int i = 1; i < n - 1; i++) if (!show[i] && show[i - 1] && show[i + 1]) show[i] = true; // "..." for one line saves nothing
+        a.lines.clear();
+        int hidden = 0;
+        boolean gap = false;
+        for (int i = 0; i < n; i++) {
+            if (show[i]) {
+                a.lines.add(full.get(i));
+                gap = false;
+            } else {
+                hidden++;
+                if (!gap) a.lines.add(new VLine("...", -1, -1));
+                gap = true;
+            }
+        }
+        a.textH = a.lines.size() * a.lineH;
+        a.boxH = a.textH + 2 * a.bpad + a.topExtra;
+        resize(a);
+        return hidden;
     }
 
     /** Draws the capture-wide frame: the image is clipped to rounded corners, gets its drop shadow and a stroke along its edge. */
