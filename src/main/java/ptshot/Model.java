@@ -656,6 +656,7 @@ final class Settings {
     double labelRatio = 1.4; // label size = body size x ratio (0 = use the fixed size of the label font)
     int maxWidth = 900;   // max screenshot width in 1x pixels (0 = unlimited)
     int maxHeight;        // max screenshot height in 1x pixels (0 = unlimited)
+    double ratio;         // width : height of the screenshot (0 = free)
     boolean wrap = true;
     double scale = 2.0;
     Color[] syn = {new Color(0, 0, 128), new Color(0, 128, 0), new Color(0, 0, 255), new Color(0, 0, 205),
@@ -697,6 +698,7 @@ final class Settings {
         m.put("wrap", "" + wrap);
         m.put("maxWidth", "" + maxWidth);
         m.put("maxHeight", "" + maxHeight);
+        m.put("ratio", "" + ratio);
         m.put("labelRatio", "" + labelRatio);
         m.put("scale", "" + scale);
         for (int i = 0; i < syn.length; i++) m.put("syn" + i, hex(syn[i]));
@@ -726,6 +728,7 @@ final class Settings {
         maxLines = clampI(maxLines, 0, 600);
         maxWidth = clampI(maxWidth, 0, 5000);
         maxHeight = clampI(maxHeight, 0, 20000);
+        ratio = Ratio.clamp(ratio);
         if (!(labelRatio >= 0) || labelRatio > 4) labelRatio = 1.4;
         if (!(scale >= 1) || scale > 4) scale = 2.0;
     }
@@ -746,6 +749,7 @@ final class Settings {
         labelRatio = o.labelRatio;
         maxWidth = o.maxWidth;
         maxHeight = o.maxHeight;
+        ratio = o.ratio;
         wrap = o.wrap;
         scale = o.scale;
         for (int i = 0; i < syn.length; i++) syn[i] = o.syn[i];
@@ -772,6 +776,10 @@ final class Settings {
         maxLines = num(g.apply("maxLines"), maxLines);
         maxWidth = num(g.apply("maxWidth"), maxWidth);
         maxHeight = num(g.apply("maxHeight"), maxHeight);
+        try {
+            if (g.apply("ratio") != null) ratio = Double.parseDouble(g.apply("ratio"));
+        } catch (Exception ignored) {
+        }
         try {
             if (g.apply("labelRatio") != null) labelRatio = Double.parseDouble(g.apply("labelRatio"));
         } catch (Exception ignored) {

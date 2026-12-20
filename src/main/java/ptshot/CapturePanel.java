@@ -64,6 +64,8 @@ final class CapturePanel extends JPanel {
     private boolean loading;
     private double scale;
     private int maxWidth, maxHeight;
+    private double ratio;
+    private JComboBox<String> ratioBox;
     private Border frame;   // border / curvature / shadow around the whole capture
     private BufferedImage last;
     /** Stable id of this capture in the saved data (set by the tab container). */
@@ -82,6 +84,7 @@ final class CapturePanel extends JPanel {
         final List<Block> blocks = new ArrayList<>();
         double scale;
         int maxWidth, maxHeight, sel;
+        double ratio;
         Border frame;
         String sig;
     }
@@ -634,6 +637,13 @@ final class CapturePanel extends JPanel {
             maxHeight = ival(heightSpin);
             refresh();
         });
+        ratioBox = Ratio.box(ratio);
+        ratioBox.addActionListener(e -> {
+            double v = Ratio.value(ratioBox);
+            if (v == ratio) return;
+            ratio = v;
+            refresh();
+        });
         undoBtn = btn("\u21b6 Undo", "Undo (Ctrl/Cmd+Z)", e -> undo());
         redoBtn = btn("\u21b7 Redo", "Redo (Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z)", e -> redo());
         row1.add(undoBtn);
@@ -652,6 +662,8 @@ final class CapturePanel extends JPanel {
         row2.add(widthSpin);
         row2.add(new JLabel("Max height (px, 0 = off)"));
         row2.add(heightSpin);
+        row2.add(new JLabel("Ratio (W:H)"));
+        row2.add(ratioBox);
         bar.add(row1);
         bar.add(row2);
         bar.add(buildToolOptions());
@@ -1152,9 +1164,10 @@ final class CapturePanel extends JPanel {
         s.scale = scale;
         s.maxWidth = maxWidth;
         s.maxHeight = maxHeight;
+        s.ratio = ratio;
         s.frame = frame == null ? null : frame.copy();
         s.sel = list.getSelectedIndex();
-        s.sig = Store.signature(scale, maxWidth, maxHeight, frame, blocks());
+        s.sig = Store.signature(scale, maxWidth, maxHeight, ratio, frame, blocks());
         return s;
     }
 
@@ -1178,7 +1191,7 @@ final class CapturePanel extends JPanel {
             committed = snap();
             return;
         }
-        if (Store.signature(scale, maxWidth, maxHeight, frame, blocks()).equals(committed.sig)) return;
+        if (Store.signature(scale, maxWidth, maxHeight, ratio, frame, blocks()).equals(committed.sig)) return;
         undo.push(committed);
         // at most 100 steps, and at most ~200 MB of text in them (every step of a multi-megabyte body is a full copy of it)
         while (undo.size() > 100 || (undo.size() > 1 && historyBytes() > (200L << 20))) undo.removeLast();
@@ -1208,10 +1221,12 @@ final class CapturePanel extends JPanel {
         scale = s.scale;
         maxWidth = s.maxWidth;
         maxHeight = s.maxHeight;
+        ratio = s.ratio;
         frame = s.frame == null ? null : s.frame.copy();
         scaleSpin.setValue(scale);
         widthSpin.setValue(maxWidth);
         heightSpin.setValue(maxHeight);
+        ratioBox.setSelectedItem(Ratio.format(ratio));
         model.clear();
         for (Block b : s.blocks) model.addElement(b.duplicate()); // history entries stay immutable
         int i = Math.min(s.sel, model.size() - 1);
@@ -1397,9 +1412,21 @@ final class CapturePanel extends JPanel {
         maxHeight = ival(heightSpin);
     }
 
+    double ratio() {
+        return ratio;
+    }
+
+    /** For a capture that was just created or loaded: sets the ratio without making an undo step of its own. */
+    void setRatio(double r) {
+        ratio = Ratio.clamp(r);
+        ratioBox.setSelectedItem(Ratio.format(ratio));
+        ratio = Ratio.value(ratioBox);
+    }
+
     Persist.Snap persistSnap(String title) {
         Persist.Snap s = new Persist.Snap(captureId, title, scale, maxWidth, frame, blocks());
         s.maxHeight = maxHeight;
+        s.ratio = ratio;
         return s;
     }
 
@@ -2325,7 +2352,7 @@ final class CapturePanel extends JPanel {
     }
 
     BufferedImage renderNow() {
-        Renderer.Result res = Renderer.renderFull(blocks(), st, scale, maxWidth, maxHeight, frame);
+        Renderer.Result res = Renderer.renderFull(blocks(), st, scale, maxWidth, maxHeight, ratio, frame);
         lastRes = res;
         last = res.image;
         preview.setResult(res);
@@ -2404,6 +2431,7 @@ final class CapturePanel extends JPanel {
         String title = titleSupplier.get();
         Persist.Snap snap = new Persist.Snap(captureId == null ? java.util.UUID.randomUUID().toString() : captureId, title, scale, maxWidth, frame, blocks());
         snap.maxHeight = maxHeight;
+        snap.ratio = ratio;
         ShareDialog.open(Ui.window(this), img, snap, ShareDialog.suggestedName(title));
     }
 
@@ -2491,6 +2519,10 @@ final class CapturePanel extends JPanel {
 
     void agentSetMaxHeight(int h) {
         setMaxHeight(h);
+    }
+
+    void agentSetRatio(double r) {
+        setRatio(r);
     }
 
     void agentSetFrame(Border f) {

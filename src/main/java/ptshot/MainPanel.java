@@ -176,6 +176,7 @@ final class MainPanel extends JPanel {
             if (closing || r.blocks.isEmpty()) return;
             CapturePanel cp = addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, false, id, false);
             cp.setMaxHeight(r.maxHeight);
+            cp.setRatio(r.ratio);
             cp.setFrame(r.frame);
         }
 
@@ -274,6 +275,7 @@ final class MainPanel extends JPanel {
     void openImported(Store.Restored r) {
         CapturePanel cp = addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, true, null, true);
         cp.setMaxHeight(r.maxHeight);
+        cp.setRatio(r.ratio);
         cp.setFrame(r.frame);
     }
 
@@ -325,7 +327,10 @@ final class MainPanel extends JPanel {
             int i = tabs.indexOfComponent(holder[0]);
             return i < 0 ? "capture" : tabs.getTitleAt(i);
         };
-        if (fresh) holder[0].setMaxHeight(st.maxHeight);
+        if (fresh) {
+            holder[0].setMaxHeight(st.maxHeight);
+            holder[0].setRatio(st.ratio);
+        }
         themer.accept(holder[0]);
         tabs.addTab(title, holder[0]);
         tabs.setTabComponentAt(tabs.indexOfComponent(holder[0]), tabHeader(title, holder[0]));

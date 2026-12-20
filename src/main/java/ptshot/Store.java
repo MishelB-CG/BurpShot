@@ -21,6 +21,7 @@ final class Store {
         double scale;
         int maxWidth = -1;
         int maxHeight;   // 0 = unlimited
+        double ratio;    // width : height, 0 = free
         Border frame;   // border around the whole capture (null = none)
         final List<Block> blocks = new ArrayList<>();
     }
@@ -36,8 +37,8 @@ final class Store {
         return build("", scale, maxWidth, frame, blocks, 0, null);
     }
 
-    static String signature(double scale, int maxWidth, int maxHeight, Border frame, List<Block> blocks) {
-        return maxHeight + "|" + signature(scale, maxWidth, frame, blocks);
+    static String signature(double scale, int maxWidth, int maxHeight, double ratio, Border frame, List<Block> blocks) {
+        return maxHeight + "|" + ratio + "|" + signature(scale, maxWidth, frame, blocks);
     }
 
     /** Where image pixels go when they are kept next to the JSON instead of inside it (capture archives). */
@@ -63,9 +64,10 @@ final class Store {
         return build(title, scale, maxWidth, frame, blocks, 2, io);
     }
 
-    static String serializeRef(String title, double scale, int maxWidth, int maxHeight, Border frame, List<Block> blocks, Images io) {
+    static String serializeRef(String title, double scale, int maxWidth, int maxHeight, double ratio, Border frame, List<Block> blocks, Images io) {
         String s = serializeRef(title, scale, maxWidth, frame, blocks, io);
-        return maxHeight > 0 ? "{\"maxHeight\":" + maxHeight + "," + s.substring(1) : s;
+        String extra = (maxHeight > 0 ? "\"maxHeight\":" + maxHeight + "," : "") + (ratio > 0 ? "\"ratio\":" + ratio + "," : "");
+        return extra.isEmpty() ? s : "{" + extra + s.substring(1);
     }
 
     /** mode 0 = fingerprint only (undo), 1 = images inline (legacy), 2 = images by reference. */
@@ -250,6 +252,7 @@ final class Store {
         r.maxWidth = (int) fin(num(m, "maxWidth", -1), -1, 20000, -1);
         r.frame = borderOf(m.get("frame"));
         r.maxHeight = (int) fin(num(m, "maxHeight", 0), 0, 20000, 0);
+        r.ratio = Ratio.clamp(fin(num(m, "ratio", 0), 0, 100, 0));
         Object bo = m.get("blocks");
         List<Object> bl = bo instanceof List ? (List<Object>) bo : new ArrayList<>();
         if (bl.size() > MAX_BLOCKS) throw new IllegalArgumentException("too many blocks");

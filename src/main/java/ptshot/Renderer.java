@@ -87,7 +87,7 @@ final class Renderer {
     }
 
     private static final class Rule {
-        final int x, y, w, h;
+        int x, y, w, h;
         final Color c;
 
         Rule(int x, int y, int w, int h, Color c) {
@@ -164,6 +164,11 @@ final class Renderer {
 
     /** @param maxHeight maximum image height in 1x pixels (0 = unlimited); long text is trimmed to "..." and images shrink to fit. */
     static Result renderFull(List<Block> blocks, Settings st, double S, int maxWidth, int maxHeight, Border frame) {
+        return renderFull(blocks, st, S, maxWidth, maxHeight, 0, frame);
+    }
+
+    /** @param ratio width : height of the finished image (0 = free): the text re-wraps (wider or narrower) until the image has that shape. */
+    static Result renderFull(List<Block> blocks, Settings st, double S, int maxWidth, int maxHeight, double ratio, Border frame) {
         BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
         Graphics2D mg = scratch.createGraphics();
         hints(mg);
@@ -182,26 +187,26 @@ final class Renderer {
                 brow.add(r);
             }
         }
-        List<Laid> all = new ArrayList<>();
-        List<List<Laid>> rows = new ArrayList<>();
-        for (List<Block> br : brow) {
-            int n = br.size();
-            int avail = innerLimit > 0 ? Math.max(px(60, S), innerLimit - colGap * (n - 1)) : 0;
-            List<Laid> r = new ArrayList<>();
-            for (Block b : br) r.add(measure(b, st, S, mg, avail));
-            if (avail > 0 && n > 1) {
-                int sum = 0;
-                for (Laid a : r) sum += a.w;
-                if (sum > avail) {
-                    int[] w = new int[n];
-                    for (int i = 0; i < n; i++) w[i] = r.get(i).w;
-                    int[] allowed = share(w, avail);
-                    for (int i = 0; i < n; i++) if (r.get(i).w > allowed[i]) r.set(i, measure(br.get(i), st, S, mg, allowed[i]));
+        final int fpad = frame != null && !frame.strokeNone() && frame.shadow > 0 ? frame.blurPx(S) + frame.offsetPx(S) + 1 : 0;
+        Lay lay = layout(brow, st, S, mg, innerLimit, colGap);
+        String ratioNote = null;
+        if (ratio > 0 && !lay.all.isEmpty()) {
+            if (hidesByPosition(blocks)) {
+                ratioNote = "Ratio not applied: free pixelate / blur elements or drawings would end up over the wrong text";
+            } else {
+                RATIO_WRAP.set(Boolean.TRUE); // the ratio decides the line width: "Wrap at columns" would only get in its way
+                try {
+                    lay = layout(brow, st, S, mg, innerLimit, colGap);
+                    int[] pick = new int[]{innerLimit};
+                    ratioNote = fitRatio(brow, st, S, mg, innerLimit, margin, rowGap, colGap, fpad, ratio, lay, pick);
+                    if (pick[0] != innerLimit) lay = layout(brow, st, S, mg, pick[0], colGap);
+                } finally {
+                    RATIO_WRAP.set(Boolean.FALSE);
                 }
             }
-            rows.add(r);
-            all.addAll(r);
         }
+        List<Laid> all = lay.all;
+        List<List<Laid>> rows = lay.rows;
         List<Laid> ovs = new ArrayList<>();
         for (Block b : blocks) if (b.overlay) ovs.add(measure(b, st, S, mg, 0));
         mg.dispose();
@@ -221,15 +226,16 @@ final class Renderer {
 
         List<Rule> rules = new ArrayList<>();
         int[] size = place(rows, all, st, S, margin, rowGap, colGap, rules);
-        String heightNote = null;
+        String heightNote = ratioNote;
         if (maxHeight > 0) {
-            int pad = frame != null && !frame.strokeNone() && frame.shadow > 0 ? frame.blurPx(S) + frame.offsetPx(S) + 1 : 0;
-            int limit = px(maxHeight, S) - 2 * pad;
+            int limit = px(maxHeight, S) - 2 * fpad;
             if (size[1] > limit) {
                 if (hidesByPosition(blocks)) {
-                    heightNote = "Height limit not applied: free pixelate / blur elements or drawings would end up over the wrong text";
+                    String why = "Height limit not applied: free pixelate / blur elements or drawings would end up over the wrong text";
+                    heightNote = heightNote == null ? why : heightNote + "; " + why;
                 } else {
-                    heightNote = fitHeight(rows, all, st, S, margin, rowGap, colGap, limit);
+                    String fn = fitHeight(rows, all, st, S, margin, rowGap, colGap, limit);
+                    if (fn != null) heightNote = heightNote == null ? fn : heightNote + "; " + fn;
                     rules.clear();
                     size = place(rows, all, st, S, margin, rowGap, colGap, rules);
                 }
@@ -364,6 +370,87 @@ final class Renderer {
             bottom = Math.max(bottom, a.y + a.h + margin);
         }
         return new int[]{right, bottom};
+    }
+
+    private static final ThreadLocal<Boolean> RATIO_WRAP = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    private static final class Lay {
+        final List<Laid> all = new ArrayList<>();
+        final List<List<Laid>> rows = new ArrayList<>();
+    }
+
+    /** Measures every layer for a given available width ({@code innerLimit}, 0 = unlimited); side-by-side layers share it. */
+    private static Lay layout(List<List<Block>> brow, Settings st, double S, Graphics2D mg, int innerLimit, int colGap) {
+        Lay l = new Lay();
+        for (List<Block> br : brow) {
+            int n = br.size();
+            int avail = innerLimit > 0 ? Math.max(px(60, S), innerLimit - colGap * (n - 1)) : 0;
+            List<Laid> r = new ArrayList<>();
+            for (Block b : br) r.add(measure(b, st, S, mg, avail));
+            if (avail > 0 && n > 1) {
+                int sum = 0;
+                for (Laid a : r) sum += a.w;
+                if (sum > avail) {
+                    int[] w = new int[n];
+                    for (int i = 0; i < n; i++) w[i] = r.get(i).w;
+                    int[] allowed = share(w, avail);
+                    for (int i = 0; i < n; i++) if (r.get(i).w > allowed[i]) r.set(i, measure(br.get(i), st, S, mg, allowed[i]));
+                }
+            }
+            l.rows.add(r);
+            l.all.addAll(r);
+        }
+        return l;
+    }
+
+    private static double ratioOf(Lay l, Settings st, double S, int margin, int rowGap, int colGap, int fpad) {
+        int[] sz = place(l.rows, l.all, st, S, margin, rowGap, colGap, new ArrayList<Rule>());
+        return (sz[0] + 2.0 * fpad) / (sz[1] + 2.0 * fpad);
+    }
+
+    /**
+     * Finds the width to wrap the text at so the finished image has the shape {@code ratio} (width / height): a narrower text column makes
+     * the image taller, a wider one shorter. Nothing is scaled, trimmed or padded; images, tables and manual sizes keep their size, so the
+     * narrowest width is the widest of them, and the widest is the natural width of the text (at most 5000 px), which may be past Max width. The chosen width is
+     * returned in {@code pick[0]}; the return value is a note for the status line when the ratio could not be reached (else null).
+     */
+    private static String fitRatio(List<List<Block>> brow, Settings st, double S, Graphics2D mg, int innerLimit, int margin, int rowGap, int colGap, int fpad, double ratio, Lay base, int[] pick) {
+        int natural = 0, fixed = 0;
+        for (List<Laid> r : layout(brow, st, S, mg, 0, colGap).rows) {
+            int w = colGap * (r.size() - 1);
+            for (Laid a : r) w += a.w;
+            natural = Math.max(natural, w);
+        }
+        for (Laid a : base.all) if (a.rows != null || a.img != null || a.b.boxW > 0) fixed = Math.max(fixed, a.w);
+        int hi = Math.min(Math.max(natural, px(100, S)), px(5000, S)); // the ratio may go past Max width: that is how too tall content gets shorter
+        int lo = Math.min(hi, Math.max(px(160, S), fixed));
+        double rHi = ratioOf(layout(brow, st, S, mg, hi, colGap), st, S, margin, rowGap, colGap, fpad);
+        double rLo = ratioOf(layout(brow, st, S, mg, lo, colGap), st, S, margin, rowGap, colGap, fpad);
+        int best = hi;
+        double bestErr = Math.abs(Math.log(rHi / ratio));
+        String note = null;
+        if (rLo >= ratio) { // even the narrowest column is wider than the ratio asks for
+            best = lo;
+            bestErr = Math.abs(Math.log(rLo / ratio));
+            if (rLo > ratio * 1.05) note = "ratio " + Ratio.format(ratio) + " not reached: the content cannot be made any taller (images, tables and manual sizes keep their size)";
+        } else if (rHi < ratio) { // even the widest column is taller than the ratio asks for
+            if (rHi < ratio / 1.05) note = "ratio " + Ratio.format(ratio) + " not reached: the text is already as wide as it gets (5000 px); set a Max height to trim it";
+        } else {
+            int a = lo, b = hi;
+            while (b - a > Math.max(1, (int) S)) {
+                int mid = (a + b) / 2;
+                double r = ratioOf(layout(brow, st, S, mg, mid, colGap), st, S, margin, rowGap, colGap, fpad);
+                double err = Math.abs(Math.log(r / ratio));
+                if (err < bestErr) {
+                    bestErr = err;
+                    best = mid;
+                }
+                if (r < ratio) a = mid;
+                else b = mid;
+            }
+        }
+        pick[0] = best;
+        return note;
     }
 
     /** Free redactions and drawings sit at fixed canvas positions: trimming text under them could uncover what they hide. */
@@ -871,7 +958,7 @@ final class Renderer {
     private static void layoutLines(Laid a, Block b, int limit) {
         String text = b.shown();
         if (text == null || text.isEmpty()) return;
-        double maxPx = b.wrapCols > 0 ? a.sw(a.bf, "0") * b.wrapCols : 0;
+        double maxPx = b.wrapCols > 0 && !RATIO_WRAP.get() ? a.sw(a.bf, "0") * b.wrapCols : 0;
         if (limit > 0) {
             double fit = Math.max(a.sw(a.bf, "0") * 8, limit - 2.0 * a.bpad);
             maxPx = maxPx > 0 ? Math.min(maxPx, fit) : fit;

@@ -103,6 +103,11 @@ final class SettingsDialog {
             st.scale = ((Number) sc.getValue()).doubleValue();
             changed.run();
         });
+        javax.swing.JComboBox<String> rtb = Ratio.box(st.ratio);
+        rtb.addActionListener(e -> {
+            st.ratio = Ratio.value(rtb);
+            changed.run();
+        });
         mhd.addChangeListener(e -> {
             st.maxHeight = (Integer) mhd.getValue();
             changed.run();
@@ -124,6 +129,7 @@ final class SettingsDialog {
         f.span(Txt.heading("Defaults for NEW captures", " (existing blocks keep their own values)"));
         f.row("Max screenshot width px (0 = off)", mwd);
         f.row("Max screenshot height px (0 = off)", mhd);
+        f.row("Screenshot ratio width:height (Off = free)", rtb);
         f.row("Wrap at columns (0 = off)", wc);
         f.row("Max lines per block (0 = all)", ml);
         f.span(wrap);

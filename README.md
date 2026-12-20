@@ -648,6 +648,14 @@ scheme and recolour by hand. A terminal can be moved, resized (width) and croppe
   changed: raise or clear the limit and it all comes back. The status line says what was trimmed. Free (unattached) boxes and arrows do not
   move with the text, so set the limit before placing them. With a free pixelate / blur element or a drawing in the capture nothing is trimmed,
   so that nothing hidden gets uncovered. Tables are not shortened.
+* **Ratio (W:H)** in the preview toolbar (also in Global settings; presets 1:1, 5:4, 4:3, 3:2, 16:10, 16:9, 2:1 and the tall ones, or type your own such as
+  `4:3` or `1.5`; *Off* = free) gives the finished image that shape **by re-wrapping the text**: a narrower text column makes the capture taller, a wider one
+  shorter, and BurpShot picks the width that comes closest. Nothing is scaled, trimmed or padded, so the quality stays the same. While a ratio is set,
+  *Wrap at columns* is ignored and the ratio may go **past Max width** (up to 5000 px) - that is how a response that is too tall becomes shorter.
+  Images, tables and layers with a manual width keep their size (they set how narrow the text can get). If the ratio cannot be reached, for example
+  a few short lines can never be made 1:1 without padding, the image stays as close as possible and the status line says so. *Max height* still trims
+  on top if you set it. With a free pixelate / blur element or a drawing in the capture the ratio is not applied, so that nothing hidden gets uncovered;
+  free boxes and arrows do not move with the text, so set the ratio before placing them.
 * **Output scale** (1x - 4x) is the pixel density of the exported PNG. 2x is crisp in reports without huge files.
 * The status line warns when the image is very tall (lower *Max lines* or hide headers) or wide (set a max width).
 * **Copy image**, **Save PNG...** and **Preview window** all export exactly what the preview shows.

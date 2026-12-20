@@ -75,6 +75,7 @@ final class McpCaptureTools {
                         "scale", num("Output scale 1-4 (2 = retina)."),
                         "max_width", integer("Maximum width in 1x pixels (0 = unlimited, max 5000). Text wraps and images shrink to fit."),
                         "max_height", integer("Maximum height in 1x pixels (0 = unlimited, max 20000). Long text is trimmed to ... keeping annotated lines, then images shrink."),
+                        "ratio", str("Aspect ratio width:height of the finished image, e.g. 4:3, 16:9 or 1.5; off / 0 = free. The text re-wraps wider or narrower until the image has that shape; nothing is scaled, trimmed or padded. May exceed max_width; images, tables and manual sizes keep their size."),
                         "transparent_background", bool("true = no background and no margin around the layers; the PNG is transparent where there is no layer."),
                         "background_color", color("Background colour of this capture; null = use the global background colour."),
                         "border", McpTools.borderSchema()), a -> {
@@ -83,6 +84,7 @@ final class McpCaptureTools {
                         if (a.given("scale")) cp.agentSetScale(a.dbl("scale", 1, 4, 2));
                         if (a.given("max_width")) cp.agentSetMaxWidth(a.integer("max_width", 0, 5000, 900));
                         if (a.given("max_height")) cp.agentSetMaxHeight(a.integer("max_height", 0, 20000, 0));
+                        if (a.given("ratio")) cp.agentSetRatio(Ratio.parse(a.str("ratio", "off")));
                         if (a.has("transparent_background") || a.has("background_color") || a.has("border")) {
                             Border f = cp.frame();
                             Border nb = f == null ? new Border() : f.copy();
@@ -148,7 +150,7 @@ final class McpCaptureTools {
                 schema(new String[]{"file_name"}, "capture", CAPTURE, "file_name", str("Plain file name; '.burpshot' is added."), "overwrite", bool("Replace an existing file.")), a -> {
                     CapturePanel cp = t.capture(a);
                     File f = McpTools.outFile(a.str("file_name"), "burpshot", false, a.bool("overwrite", false));
-                    byte[] zip = CaptureArchive.pack(cp.captureId == null ? java.util.UUID.randomUUID().toString() : cp.captureId, panel.titleOf(cp), cp.scale(), cp.maxWidth(), cp.maxHeight(), cp.frame(), cp.blocks(), McpTools.png(cp.renderNow()));
+                    byte[] zip = CaptureArchive.pack(cp.captureId == null ? java.util.UUID.randomUUID().toString() : cp.captureId, panel.titleOf(cp), cp.scale(), cp.maxWidth(), cp.maxHeight(), cp.ratio(), cp.frame(), cp.blocks(), McpTools.png(cp.renderNow()));
                     Files.write(f.toPath(), zip);
                     return map("saved", f.getAbsolutePath(), "bytes", zip.length);
                 });
@@ -176,7 +178,7 @@ final class McpCaptureTools {
                         "background_color", color("Default background."), "separator_color", color(null), "separator_width", integer("1-20."),
                         "margin", integer("0-100."), "row_gap", integer("0-100."), "column_gap", integer("0-200."), "label_gap", integer("0-50."),
                         "wrap_columns", integer("0-500."), "max_lines", integer("0-600."), "label_ratio", num("Label size = body size x ratio (0 = fixed label size)."),
-                        "max_width", integer("0-5000."), "max_height", integer("0-20000."), "wrap", bool(null), "scale", num("1-4."), "syntax_colors", synSchema), a -> {
+                        "max_width", integer("0-5000."), "max_height", integer("0-20000."), "ratio", str("Width:height such as 4:3, or off."), "wrap", bool(null), "scale", num("1-4."), "syntax_colors", synSchema), a -> {
                     Settings st = panel.settings();
                     Settings n = new Settings();
                     n.copyFrom(st);
@@ -194,6 +196,7 @@ final class McpCaptureTools {
                     n.labelRatio = a.dbl("label_ratio", 0, 4, n.labelRatio);
                     n.maxWidth = a.integer("max_width", 0, 5000, n.maxWidth);
                     n.maxHeight = a.integer("max_height", 0, 20000, n.maxHeight);
+                    if (a.given("ratio")) n.ratio = Ratio.parse(a.str("ratio", "off"));
                     n.wrap = a.bool("wrap", n.wrap);
                     n.scale = a.dbl("scale", 1, 4, n.scale);
                     Args sc = a.obj("syntax_colors");
@@ -261,7 +264,7 @@ final class McpCaptureTools {
         for (int i = 0; i < Settings.SYN_NAMES.length; i++) syn.put(Settings.SYN_NAMES[i], hex(s.syn[i]));
         return map("body_font", McpTools.fontInfo(s.bodyFont), "label_font", McpTools.fontInfo(s.labelFont), "background_color", hex(s.background),
                 "separator_color", hex(s.sepColor), "separator_width", s.sepWidth, "margin", s.margin, "row_gap", s.rowGap, "column_gap", s.colGap,
-                "label_gap", s.labelGap, "wrap_columns", s.wrapCols, "max_lines", s.maxLines, "label_ratio", s.labelRatio, "max_width", s.maxWidth, "max_height", s.maxHeight,
+                "label_gap", s.labelGap, "wrap_columns", s.wrapCols, "max_lines", s.maxLines, "label_ratio", s.labelRatio, "max_width", s.maxWidth, "max_height", s.maxHeight, "ratio", Ratio.format(s.ratio),
                 "wrap", s.wrap, "scale", s.scale, "syntax_colors", syn);
     }
 }
