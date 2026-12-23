@@ -44,6 +44,32 @@ final class Html {
             m.appendReplacement(sb, Matcher.quoteReplacement(rep));
         }
         m.appendTail(sb);
+        return stripFetching(sb.toString());
+    }
+
+    private static final Pattern TAG = Pattern.compile("<[a-zA-Z][^<>]*>");
+    private static final Pattern FETCH_ATTR = Pattern.compile("(?is)\\s(src|srcset|poster|data|dynsrc|lowsrc|ping|formaction|background|xlink:href)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)");
+
+    /**
+     * Defence in depth: media / vector elements and every attribute that makes an engine load a resource (src, srcset, poster, data, ...)
+     * are removed from the tags, so nothing in an untrusted page can make the renderer contact a server (which would tell the target
+     * where the tester is). Text between tags is not touched.
+     */
+    private static String stripFetching(String s) {
+        s = s.replaceAll("(?is)<(video|audio|picture|canvas|svg|math)\\b.*?</\\1\\s*>", "");
+        s = s.replaceAll("(?is)<(video|audio|picture|canvas|svg|math|source|track|image|use|input|img)\\b[^>]*>", "");
+        Matcher m = TAG.matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String tag = m.group();
+            String clean = tag;
+            for (String prev = null; !clean.equals(prev); ) { // repeat: removing one attribute must not leave another one unmatched
+                prev = clean;
+                clean = FETCH_ATTR.matcher(clean).replaceAll("");
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement(clean));
+        }
+        m.appendTail(sb);
         return sb.toString();
     }
 

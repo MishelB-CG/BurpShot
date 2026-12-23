@@ -61,11 +61,20 @@ final class SearchBar extends JPanel {
     private final List<Object> tags = new ArrayList<>();
     private Object curTag;
     private final Color okBg;
+    /** Typing is coalesced: the scan of up to 200 KB of text runs once the typing pauses, not on every key. */
+    private final javax.swing.Timer liveTimer = new javax.swing.Timer(120, e -> liveNow());
+    private final javax.swing.Timer refreshTimer = new javax.swing.Timer(100, e -> refresh());
+    /** The compiled pattern is kept until the query or a toggle changes. */
+    private String patKey;
+    private Pattern patValue;
+    private boolean patBad;
 
     SearchBar(JTextComponent ta, Hooks hooks) {
         super(new FlowLayout(FlowLayout.LEFT, 4, 2));
         this.ta = ta;
         this.hooks = hooks;
+        liveTimer.setRepeats(false);
+        refreshTimer.setRepeats(false);
         okBg = field.getBackground();
         field.setToolTipText("Find in this layer (Ctrl+F). Enter = next, Shift+Enter = previous, Esc = back to the editor");
         matchCase.setToolTipText("Match case");
@@ -128,7 +137,7 @@ final class SearchBar extends JPanel {
             }
 
             void later() {
-                SwingUtilities.invokeLater(() -> refresh());
+                refreshTimer.restart();
             }
         });
     }
@@ -156,26 +165,35 @@ final class SearchBar extends JPanel {
             field.setBackground(okBg);
             return null;
         }
-        try {
-            int flags = matchCase.isSelected() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
-            Pattern p = regex.isSelected() ? Pattern.compile(q, flags | Pattern.MULTILINE) : Pattern.compile(Pattern.quote(q), flags);
-            field.setBackground(okBg);
-            return p;
-        } catch (PatternSyntaxException e) {
-            field.setBackground(new Color(255, 190, 190));
-            return null;
+        String key = (matchCase.isSelected() ? "C" : "c") + (regex.isSelected() ? "R" : "r") + q;
+        if (!key.equals(patKey)) { // compile only when the query or a toggle changed
+            patKey = key;
+            patBad = false;
+            try {
+                int flags = matchCase.isSelected() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+                patValue = regex.isSelected() ? Pattern.compile(q, flags | Pattern.MULTILINE) : Pattern.compile(Pattern.quote(q), flags);
+            } catch (PatternSyntaxException e) {
+                patValue = null;
+                patBad = true;
+            }
         }
+        field.setBackground(patBad ? new Color(255, 190, 190) : okBg);
+        return patValue;
     }
 
     static List<int[]> matches(Pattern p, String text) {
         List<int[]> out = new ArrayList<>();
-        java.util.regex.Matcher m = p.matcher(text);
-        while (m.find() && out.size() < 5000) {
-            if (m.end() == m.start()) {
-                if (m.end() >= text.length()) break;
-                continue; // empty regex matches are useless to show
+        java.util.regex.Matcher m = p.matcher(new McpTools.TimedSeq(text, 2000)); // a runaway regular expression must not freeze Burp's UI
+        try {
+            while (m.find() && out.size() < 5000) {
+                if (m.end() == m.start()) {
+                    if (m.end() >= text.length()) break;
+                    continue; // empty regex matches are useless to show
+                }
+                out.add(new int[]{m.start(), m.end()});
             }
-            out.add(new int[]{m.start(), m.end()});
+        } catch (IllegalStateException tooSlow) {
+            // keep what was found so far
         }
         return out;
     }
@@ -254,8 +272,13 @@ final class SearchBar extends JPanel {
         refresh();
     }
 
-    /** Typing in the field: highlight everything and jump to the first match at or after the cursor. */
+    /** Typing in the field or a toggle: waits for a short pause, then does {@link #liveNow()}. */
     private void live() {
+        liveTimer.restart();
+    }
+
+    /** Highlight everything and jump to the first match at or after the cursor. */
+    private void liveNow() {
         Pattern p = pattern();
         refresh();
         if (p == null) return;
@@ -272,6 +295,10 @@ final class SearchBar extends JPanel {
     }
 
     private void step(int dir) {
+        if (liveTimer.isRunning()) { // Enter right after typing: finish the pending search first
+            liveTimer.stop();
+            refresh();
+        }
         Pattern p = pattern();
         if (p == null) return;
         List<int[]> ms = found(p);

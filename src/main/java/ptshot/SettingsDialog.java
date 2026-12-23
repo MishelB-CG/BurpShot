@@ -26,6 +26,31 @@ final class SettingsDialog {
 
     static void open(Window owner, Settings st, Runnable changed) {
         JDialog d = new JDialog(owner, "BurpShot - global settings", Dialog.ModalityType.MODELESS);
+        d.getContentPane().add(panel(st, changed, () -> d, () -> {
+            d.dispose();
+            open(owner, st, changed); // rebuild the dialog with the imported values
+        }), BorderLayout.CENTER);
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton close = new JButton("Close");
+        close.addActionListener(e -> d.dispose());
+        bottom.add(close);
+        d.getContentPane().add(bottom, BorderLayout.SOUTH);
+        d.setSize(560, 720);
+        d.setLocationRelativeTo(owner);
+        d.setVisible(true);
+    }
+
+    /**
+     * The settings controls (fonts, colours, spacing, defaults, syntax colours, export / import) as one panel: shown in Burp's own
+     * Settings window and, where there is no Burp (tests), in a dialog. {@code window} gives the window to put file dialogs over;
+     * {@code closeAction} runs after an import so the panel can be rebuilt with the imported values.
+     */
+    static JPanel panel(Settings st, Runnable changed, java.util.function.Supplier<java.awt.Component> window, Runnable rebuild) {
+        return panel(st, changed, window, rebuild, null);
+    }
+
+    /** {@code extra} (may be null) is a further section placed after the defaults: the AI agent access lists. */
+    static JPanel panel(Settings st, Runnable changed, java.util.function.Supplier<java.awt.Component> window, Runnable rebuild, java.awt.Component extra) {
         Form f = new Form();
 
         // the callbacks need the editors themselves, so build via holder arrays
@@ -153,46 +178,45 @@ final class SettingsDialog {
             JFileChooser fc = new JFileChooser();
             fc.setDialogTitle("Export BurpShot settings");
             fc.setSelectedFile(new File("burpshot-settings.json"));
-            if (fc.showSaveDialog(d) != JFileChooser.APPROVE_OPTION) return;
+            if (fc.showSaveDialog(window.get()) != JFileChooser.APPROVE_OPTION) return;
             File out = fc.getSelectedFile();
             if (!out.getName().toLowerCase().endsWith(".json")) out = new File(out.getPath() + ".json");
-            if (out.exists() && JOptionPane.showConfirmDialog(d, out.getName() + " already exists. Replace it?", "Export settings", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+            if (out.exists() && JOptionPane.showConfirmDialog(window.get(), out.getName() + " already exists. Replace it?", "Export settings", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
             try {
                 SettingsFile.export(out, st);
-                JOptionPane.showMessageDialog(d, "Settings saved to " + out.getName());
+                JOptionPane.showMessageDialog(window.get(), "Settings saved to " + out.getName());
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(d, "Could not save the settings: " + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()), "Export settings", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(window.get(), "Could not save the settings: " + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()), "Export settings", JOptionPane.ERROR_MESSAGE);
             }
         });
+        if (extra != null) {
+            f.span(Txt.heading("AI agent access (MCP)", " - Proxy history, per domain"));
+            f.span(extra);
+        }
         JButton imp = new JButton("Import settings...");
         imp.setToolTipText("Replace these global settings with the ones from a file exported by BurpShot");
         imp.addActionListener(e -> {
             JFileChooser fc = new JFileChooser();
             fc.setDialogTitle("Import BurpShot settings");
-            if (fc.showOpenDialog(d) != JFileChooser.APPROVE_OPTION) return;
+            if (fc.showOpenDialog(window.get()) != JFileChooser.APPROVE_OPTION) return;
             Settings loaded;
             try {
                 loaded = SettingsFile.read(fc.getSelectedFile());
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(d, ex.getMessage() == null ? "The file could not be read." : ex.getMessage(), "Import settings", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(window.get(), ex.getMessage() == null ? "The file could not be read." : ex.getMessage(), "Import settings", JOptionPane.ERROR_MESSAGE);
                 return;
             }
-            if (JOptionPane.showConfirmDialog(d, "Replace your current global settings with the ones in " + fc.getSelectedFile().getName() + "?\n(Existing captures keep their own per-layer values.)",
+            if (JOptionPane.showConfirmDialog(window.get(), "Replace your current global settings with the ones in " + fc.getSelectedFile().getName() + "?\n(Existing captures keep their own per-layer values.)",
                     "Import settings", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
             st.copyFrom(loaded);
             changed.run();
-            d.dispose();
-            open(owner, st, changed); // rebuild the dialog with the imported values
+            rebuild.run(); // rebuild with the imported values
         });
-        JButton close = new JButton("Close");
-        close.addActionListener(e -> d.dispose());
         south.add(exp);
         south.add(imp);
-        south.add(close);
-        d.getContentPane().add(new JScrollPane(f.top()), BorderLayout.CENTER);
-        d.getContentPane().add(south, BorderLayout.SOUTH);
-        d.setSize(560, 720);
-        d.setLocationRelativeTo(owner);
-        d.setVisible(true);
+        JPanel all = new JPanel(new BorderLayout());
+        all.add(Ui.fast(new JScrollPane(f.top())), BorderLayout.CENTER);
+        all.add(south, BorderLayout.SOUTH);
+        return all;
     }
 }

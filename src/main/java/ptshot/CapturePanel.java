@@ -540,7 +540,7 @@ final class CapturePanel extends JPanel {
         f.span(new JLabel("Pixelate / blur:"));
         f.row("Strength (cell size / radius)", aStrength);
         p.add(top, BorderLayout.NORTH);
-        p.add(new JScrollPane(f.top()), BorderLayout.CENTER);
+        p.add(Ui.fast(new JScrollPane(f.top())), BorderLayout.CENTER);
         return p;
     }
 
@@ -605,7 +605,7 @@ final class CapturePanel extends JPanel {
         f.row("Custom separator width (0 = global)", sepWidth);
         f.span(btn("Reset layer position and size", "Undo drag-moves and resizes of this layer made in the preview (it returns to its automatic place and size)", e -> resetLayer()));
         return new JPanel(new BorderLayout()) {{
-            add(new JScrollPane(f.top()));
+            add(Ui.fast(new JScrollPane(f.top())));
         }};
     }
 
@@ -652,8 +652,6 @@ final class CapturePanel extends JPanel {
         row1.add(btn("Copy image", "Copy the PNG to the clipboard", e -> copy()));
         row1.add(btn("Save PNG...", "Save as PNG", e -> save()));
         row1.add(btn("Share...", "Upload the screenshot or the capture to a remote place (SFTP, FTP, S3, Google Cloud, Dropbox, Drive, HTTP API, network share...)", e -> share()));
-        row1.add(btn("Global settings...", "Default fonts, colours, separator, syntax colours...", e -> openSettings.run()));
-        row1.add(btn("Close capture", "Close this capture", e -> onClose.run()));
         row2.add(new JLabel("Zoom"));
         row2.add(zoom);
         row2.add(new JLabel("Output scale \u00d7"));

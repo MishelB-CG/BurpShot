@@ -232,7 +232,7 @@ final class Checklist extends JPanel {
         super(new BorderLayout());
         setBorder(BorderFactory.createTitledBorder(title));
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
-        JScrollPane sp = new JScrollPane(box);
+        JScrollPane sp = Ui.fast(new JScrollPane(box));
         sp.setPreferredSize(new Dimension(120, 96));
         add(sp);
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));

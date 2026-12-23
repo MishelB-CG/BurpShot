@@ -30,11 +30,34 @@ public class PtScreenshotExtension implements BurpExtension {
     private MontoyaApi api;
     private MainPanel panel;
     private volatile McpServer mcp;
+    private volatile boolean unloaded;
+    /** One snapshot of the Proxy history serves all the calls of an interaction (each api.proxy().history() copies the whole list). */
+    private List<burp.api.montoya.proxy.ProxyHttpRequestResponse> histCache;
+    private long histAt;
+    private javax.swing.Timer histDrop;
+
+    private synchronized List<burp.api.montoya.proxy.ProxyHttpRequestResponse> hist() {
+        long now = System.nanoTime();
+        if (histCache == null || now - histAt > 2_000_000_000L) {
+            histCache = api.proxy().history();
+            histAt = now;
+        }
+        if (histDrop == null) { // do not keep the snapshot (and the memory) once the interaction is over
+            histDrop = new javax.swing.Timer(3000, e -> dropHist());
+            histDrop.setRepeats(false);
+        }
+        histDrop.restart();
+        return histCache;
+    }
+
+    private synchronized void dropHist() {
+        histCache = null;
+    }
 
     @Override
     public void initialize(MontoyaApi api) {
         this.api = api;
-        api.extension().setName("BurpShot");
+        api.extension().setName("BurpShot, HTTP Evidence & Screenshot Note-Taking Tool");
 
         Settings st = new Settings();
         try {
@@ -77,6 +100,7 @@ public class PtScreenshotExtension implements BurpExtension {
         final Persist store = new Persist(env);
 
         SwingUtilities.invokeLater(() -> {
+            if (unloaded) return; // unloaded before the window was built: start nothing
             panel = new MainPanel(st, s -> {
                 for (Map.Entry<String, String> e : s.toMap().entrySet()) {
                     api.persistence().preferences().setString("ptshot." + e.getKey(), e.getValue());
@@ -84,16 +108,32 @@ public class PtScreenshotExtension implements BurpExtension {
             }, c -> api.userInterface().applyThemeToComponent(c), store);
             api.userInterface().applyThemeToComponent(panel);
             api.userInterface().registerSuiteTab("BurpShot", panel);
+            try { // the global settings live in Burp's own Settings window (search for "BurpShot")
+                api.userInterface().registerSettingsPanel(new burp.api.montoya.ui.settings.SettingsPanel() {
+                    @Override
+                    public javax.swing.JComponent uiComponent() {
+                        return panel.settingsComponent();
+                    }
+
+                    @Override
+                    public java.util.Set<String> keywords() {
+                        return new java.util.HashSet<>(java.util.Arrays.asList("BurpShot", "screenshot", "evidence", "font", "colour", "color", "terminal", "capture"));
+                    }
+                });
+                panel.setSettingsOpener(() -> api.userInterface().openSettingsWindow());
+            } catch (Throwable t) { // an older Burp: the settings stay in the dialog
+                api.logging().logToError("BurpShot: could not add the settings page to Burp's Settings window: " + t);
+            }
             try { // AI agent access over MCP: off until the user switches it on (the choice is remembered)
                 mcp = new McpServer(panel, new McpTools.Host() {
                     public int historySize() {
-                        return api.proxy().history().size();
+                        return hist().size();
                     }
 
                     public List<McpTools.HistoryItem> history(int from, int count, String urlRegex) {
                         java.util.regex.Pattern pat = urlRegex == null || urlRegex.isEmpty() ? null : McpTools.regex(urlRegex, false);
                         List<McpTools.HistoryItem> out = new ArrayList<>();
-                        List<burp.api.montoya.proxy.ProxyHttpRequestResponse> all = api.proxy().history();
+                        List<burp.api.montoya.proxy.ProxyHttpRequestResponse> all = hist();
                         for (int i = Math.max(0, from); i < all.size() && out.size() < count; i++) {
                             McpTools.HistoryItem h = describe(all.get(i), i, false);
                             if (pat != null && !pat.matcher(new McpTools.TimedSeq(h.url, 1000)).find()) continue;
@@ -103,7 +143,7 @@ public class PtScreenshotExtension implements BurpExtension {
                     }
 
                     public McpTools.HistoryItem historyItem(int index) {
-                        List<burp.api.montoya.proxy.ProxyHttpRequestResponse> all = api.proxy().history();
+                        List<burp.api.montoya.proxy.ProxyHttpRequestResponse> all = hist();
                         return index < 0 || index >= all.size() ? null : describe(all.get(index), index, true);
                     }
                 }, new McpServer.Prefs() {
@@ -114,9 +154,17 @@ public class PtScreenshotExtension implements BurpExtension {
                     public void set(String key, String value) {
                         api.persistence().preferences().setString(key, value);
                     }
+                }, new McpServer.Prefs() { // the Proxy-history domain lists belong to the current Burp project
+                    public String get(String key) {
+                        return api.persistence().extensionData().getString(key);
+                    }
+
+                    public void set(String key, String value) {
+                        api.persistence().extensionData().setString(key, value);
+                    }
                 }, msg -> api.logging().logToOutput(msg));
                 panel.setMcp(mcp);
-                mcp.startIfWanted();
+                if (!unloaded) mcp.startIfWanted();
             } catch (Throwable t) {
                 api.logging().logToError("BurpShot: the MCP server could not be set up: " + t);
             }
@@ -166,7 +214,10 @@ public class PtScreenshotExtension implements BurpExtension {
         }
         RemoteHttp.burp = new BurpHttp(api); // Share's HTTP(S) uploads honour Burp's proxy / TLS settings
         api.extension().registerUnloadingHandler(() -> {
+            unloaded = true;
             RemoteHttp.burp = null;
+            dropHist();
+            if (histDrop != null) histDrop.stop();
             McpServer m = mcp;
             if (m != null) m.stop();
             ShareDialog.cancelAll();

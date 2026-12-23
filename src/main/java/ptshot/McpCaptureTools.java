@@ -238,13 +238,18 @@ final class McpCaptureTools {
 
         // ---------------------------------------------------------------- Burp
         if (t.host != null) {
-            t.add("list_burp_history", "List Burp's Proxy history (newest last): index, method, URL, status. Use the index with add_capture_from_burp_history or add_http_layer. Returns at most 100 items per call.", true,
+            t.add("list_burp_history", "List Burp's Proxy history (newest last): index, method, URL, status. Use the index with add_capture_from_burp_history or add_http_layer. Returns at most 100 items per call. Only items of domains the user allowed are shown; the user is asked the first time a domain comes up.", true,
                     schema(NONE, "from", integer("First history index to list (0 = oldest). Default: the last 'count' items."), "count", integer("How many (1-100, default 25)."),
                             "url_regex", str("Only items whose URL matches this regular expression (max 300 characters).")), a -> {
                         int n = t.host.historySize(), count = a.integer("count", 1, 100, 25);
                         int from = a.given("from") ? a.integer("from", 0, Math.max(0, n), 0) : Math.max(0, n - count);
                         List<Object> l = new ArrayList<>();
                         for (McpTools.HistoryItem h : t.host.history(from, count, a.str("url_regex", null))) l.add(map("index", h.index, "method", h.method, "url", h.url, "status", h.status, "mime", h.mime));
+                        int hidden = t.host.hiddenInLastListing();
+                        if (hidden > 0) {
+                            return map("history_size", n, "items", l, "hidden_items", hidden,
+                                    "note", hidden + " item(s) are left out: their domain is not allowed (or the user has not answered yet). The user decides this per domain; do not try to get around it.");
+                        }
                         return map("history_size", n, "items", l);
                     });
 

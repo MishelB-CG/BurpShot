@@ -78,7 +78,19 @@ final class ShareDialog {
 
     /** Interrupts running uploads (called when the extension unloads). */
     static void cancelAll() {
-        for (Thread t : WORKERS) t.interrupt();
+        java.util.List<Thread> running = new java.util.ArrayList<>(WORKERS);
+        for (Thread t : running) t.interrupt();
+        long end = System.nanoTime() + 1_500_000_000L; // bounded wait: Burp must never hang on unload
+        for (Thread t : running) {
+            long left = (end - System.nanoTime()) / 1_000_000L;
+            if (left <= 0) break;
+            try {
+                t.join(left);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         WORKERS.clear();
     }
 
@@ -667,7 +679,7 @@ final class ShareDialog {
         center.add(new JScrollPane(log));
         JScrollPane scroll = new JScrollPane(center);
         scroll.setBorder(null);
-        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        Ui.fast(scroll);
         d.getContentPane().add(scroll, BorderLayout.CENTER);
         d.getContentPane().add(buttons, BorderLayout.SOUTH);
         nameHintUpdate.run();

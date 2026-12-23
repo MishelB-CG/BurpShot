@@ -51,6 +51,7 @@ final class MainPanel extends JPanel {
         JButton fresh = new JButton("New empty capture");
         fresh.addActionListener(e -> addCapture("manual", "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html></html>"));
         JButton set = new JButton("Global settings...");
+        set.setToolTipText("Fonts, colours, spacing and defaults. Opens the BurpShot page of Burp's Settings window (you can also search for BurpShot there)");
         set.addActionListener(e -> openSettings());
         JButton storage = new JButton("Storage...");
         storage.setToolTipText("Where captures are saved (project file / this session / a folder) and password encryption");
@@ -348,6 +349,7 @@ final class MainPanel extends JPanel {
     /** Adds the "AI agent access" switch to the top bar. */
     void setMcp(McpServer server) {
         mcp = server;
+        if (settingsHolder != null) rebuildSettings(); // the settings page gets the agent-access lists
         javax.swing.JCheckBox on = new javax.swing.JCheckBox("AI agent access (MCP)", server.isRunning());
         on.setToolTipText("Lets an AI agent drive BurpShot over MCP at http://127.0.0.1:" + McpServer.PORT + "/mcp (this computer only, needs the access token)");
         JButton info = new JButton("MCP info...");
@@ -425,15 +427,53 @@ final class MainPanel extends JPanel {
     void settingsChanged() {
         persist.accept(st);
         for (CapturePanel cp : captures()) cp.globalsChanged();
+        if (settingsHolder != null) rebuildSettings(); // the Burp settings page shows the new values
+    }
+
+    private javax.swing.JPanel settingsHolder;
+    private Runnable settingsOpener;
+
+    /** Where "Global settings..." goes when Burp has a settings page for BurpShot (set by the extension); null = a dialog. */
+    void setSettingsOpener(Runnable r) {
+        settingsOpener = r;
+    }
+
+    /** The global settings as a page for Burp's Settings window (registered by the extension). */
+    javax.swing.JComponent settingsComponent() {
+        if (settingsHolder == null) {
+            settingsHolder = new javax.swing.JPanel(new BorderLayout());
+            rebuildSettings();
+        }
+        return settingsHolder;
+    }
+
+    private void rebuildSettings() {
+        settingsHolder.removeAll();
+        settingsHolder.add(SettingsDialog.panel(st, this::settingsApplied, () -> SwingUtilities.getWindowAncestor(settingsHolder), this::rebuildSettings, mcp == null ? null : mcp.accessPanel()), BorderLayout.CENTER);
+        themer.accept(settingsHolder);
+        settingsHolder.revalidate();
+        settingsHolder.repaint();
+    }
+
+    /** A setting was changed in the settings page or dialog: save it and redraw every capture. */
+    private void settingsApplied() {
+        persist.accept(st);
+        for (Component c : tabs.getComponents()) if (c instanceof CapturePanel) ((CapturePanel) c).globalsChanged();
     }
 
     void openSettings() {
+        Runnable o = settingsOpener;
+        if (o != null) {
+            try {
+                o.run();
+                return;
+            } catch (RuntimeException ignored) {
+                // no settings window available: use the dialog below
+            }
+        }
         if (settingsOpen) return;
         settingsOpen = true;
-        SettingsDialog.open(Ui.window(this), st, () -> {
-            persist.accept(st);
-            for (Component c : tabs.getComponents()) if (c instanceof CapturePanel) ((CapturePanel) c).globalsChanged();
-        });
+        SettingsDialog.open(Ui.window(this), st, this::settingsApplied);
         settingsOpen = false; // dialog is modeless; re-opening simply creates another one, which is harmless
     }
 

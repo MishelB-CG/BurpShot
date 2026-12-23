@@ -1,4 +1,4 @@
-# BurpShot
+# BurpShot, HTTP Evidence & Screenshot Note-Taking Tool
 
 **BurpShot** is a Burp Suite extension (Montoya API) that builds clean, consistent evidence screenshots for penetration-test
 reports - and lets you finish them without leaving Burp: crop, annotate, redact, add tables, terminals, rendered pages and more.
@@ -114,7 +114,7 @@ The divider between the left panel and the preview can be dragged (or collapsed 
 
 | Action | How |
 |---|---|
-| Close a capture | Click the **x** on its tab, middle-click the tab, or **Close capture** in the preview toolbar. The capture is removed from the project. |
+| Close a capture | Click the **x** on its tab, middle-click the tab, (there is no separate button). The capture is removed from the project. |
 | Rename | Double-click the tab title. |
 | New blank capture | **New empty capture** in the top bar. |
 
@@ -145,8 +145,6 @@ Selecting a block shows its settings in the three tabs. Clicking a layer in the 
 | **Preview window** | Opens the image in its own window (zoomable, with Copy / Save) so you can capture it with an external tool. |
 | **Copy image** | Copies the PNG to the clipboard. |
 | **Save PNG...** | Saves the PNG to a file. With encryption turned on, the save dialog has an **Encrypt with my BurpShot password** box (see [12.3](#123-encryption-at-rest)). |
-| **Global settings...** | Opens [global settings](#14-global-settings). |
-| **Close capture** | Closes this capture. |
 | **Zoom** | Fit width, 25 %, 50 %, 75 %, 100 %, 150 % (display only, does not change the output). |
 | **Output scale x** | Pixel density of the exported image (1x - 4x; default 2x). |
 | **Max width (px, 0 = off)** | Hard limit on the image width, see [section 11](#11-output-width-and-scale). |
@@ -839,7 +837,7 @@ Limits: uploads overwrite a file of the same name on share / FTP / SFTP; there a
 
 ## 14. Global settings
 
-Top bar or preview toolbar -> **Global settings...** (non-modal; changes apply immediately).
+Top bar -> **Global settings...**, or Burp's own **Settings** window (search for "BurpShot"); changes apply immediately.
 
 ![Global settings](docs/images/27-global-settings.png)
 
@@ -918,6 +916,7 @@ For clients that only speak stdio, the info window also shows an `npx mcp-remote
 * Every argument is validated and clamped; bodies, text, images and counts are size-limited; regular expressions have a time limit; only valid PNG images are accepted (no other decoders run on agent data).
 * Files: an agent can only **write to / read from BurpShot's screenshot folder** (the Storage folder's `screenshots`, or `~/BurpShot`), under plain file names (no folders, no `..`), and it **cannot overwrite** an existing file unless it passes `overwrite=true`. Saved PNGs are not encrypted.
 * **Not reachable by agents:** Share (uploads and their logins), Storage settings, the encryption password, saving to other places, Pick from Burp and the screen grab (they need you at the screen). Closing a capture also deletes its saved copy, as the tab's x does.
+* **Proxy history is allowed per domain.** The history holds complete requests and responses with cookies, tokens and bodies, which the agent may pass on to its AI service, so an agent only gets the items of domains you allowed (`list_burp_history`, `add_capture_from_burp_history`, `history_index`). The first time a domain comes up BurpShot asks: **Allow for this session**, **Always allow <domain>**, **Deny** (the default) or **Always deny <domain>**. Items of other domains are left out of the listing (it only says how many), and loading one is refused. "Always" answers are saved with the **current Burp project**; edit both lists in Burp's *Settings -> BurpShot -> AI agent access (MCP)* (one rule per line: `example.com`, `*.example.com` for subdomains, `host:8443`; blocked wins over allowed). Session answers last until Burp is closed, the extension is reloaded, the MCP server is switched off or you click **New token**; **Forget this session's answers** (there and in *MCP info...*) asks again.
 * Tool calls run one at a time. If a BurpShot dialog is open the agent is told to try again.
 
 **What the tools cover** (every function of the tabs; layers are addressed by their 0-based index, captures by id or tab title, default = the selected one)

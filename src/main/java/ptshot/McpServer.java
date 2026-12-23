@@ -40,7 +40,7 @@ import static ptshot.McpJson.tidy;
  */
 final class McpServer {
     static final int PORT = 6789;
-    static final String VERSION = "0.4.13";
+    static final String VERSION = "0.4.14";
     private static final String PATH = "/mcp";
     private static final int MAX_BODY = 48 << 20, MAX_TEXT_OUT = 1 << 20;
     private static final String[] PROTOCOLS = {"2025-06-18", "2025-03-26", "2024-11-05"};
@@ -60,10 +60,29 @@ final class McpServer {
     private final SecureRandom rnd = new SecureRandom();
     private ServerSocket http;   // plain sockets: Burp's bundled Java has no jdk.httpserver module
     private ExecutorService pool;
+    private Thread acceptThread;
+    private final java.util.Set<Socket> clients = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final MainPanel panel;
     private volatile String token;
+    /** Which Proxy-history hosts an agent may read: lists kept in the Burp project plus this session's answers. */
+    private final McpHistoryAccess access;
+
+    /** Asks the user whether agents may read the Proxy history items of one host; replaced in tests (no dialogs there). */
+    interface Consent {
+        McpHistoryAccess.Answer ask(String host, int port, int items);
+    }
+
+    volatile Consent consent = this::askHistory;
 
     McpServer(MainPanel panel, McpTools.Host host, Prefs prefs, Consumer<String> log) {
-        this.tools = new McpTools(panel, host);
+        this(panel, host, prefs, prefs, log);
+    }
+
+    /** {@code project} keeps the per-domain Proxy-history lists with the current Burp project; {@code prefs} the on / off state and the token. */
+    McpServer(MainPanel panel, McpTools.Host host, Prefs prefs, Prefs project, Consumer<String> log) {
+        this.panel = panel;
+        this.access = new McpHistoryAccess(project);
+        this.tools = new McpTools(panel, host == null ? null : new Gated(host));
         this.prefs = prefs;
         this.log = log;
         String tk = null;
@@ -73,6 +92,108 @@ final class McpServer {
         }
         if (tk == null || tk.length() < 32) tk = newToken();
         token = tk;
+    }
+
+    /**
+     * The Proxy history holds complete requests and responses (cookies, tokens, bodies). An agent only gets the items of a host the
+     * user allowed, one domain at a time: the first time a host comes up the user is asked (this session / always / deny / always deny).
+     */
+    private final class Gated implements McpTools.Host {
+        private final McpTools.Host inner;
+        private int hidden;
+
+        Gated(McpTools.Host inner) {
+            this.inner = inner;
+        }
+
+        public int historySize() {
+            return inner.historySize(); // a bare count: no request, URL or host
+        }
+
+        public List<McpTools.HistoryItem> history(int from, int count, String urlRegex) {
+            List<McpTools.HistoryItem> out = new ArrayList<>();
+            int asked = 0;
+            hidden = 0;
+            for (McpTools.HistoryItem h : inner.history(from, count, urlRegex)) {
+                String host = McpHistoryAccess.hostOf(h.url);
+                int port = McpHistoryAccess.portOf(h.url);
+                McpHistoryAccess.Verdict v = access.verdict(host, port);
+                if (v == McpHistoryAccess.Verdict.ASK && asked < MAX_ASKS_PER_CALL) {
+                    asked++;
+                    v = decide(host, port, 1);
+                }
+                if (v == McpHistoryAccess.Verdict.ALLOW) out.add(h);
+                else hidden++;
+            }
+            return out;
+        }
+
+        public McpTools.HistoryItem historyItem(int index) {
+            McpTools.HistoryItem h = inner.historyItem(index);
+            if (h == null) return null;
+            String host = McpHistoryAccess.hostOf(h.url);
+            int port = McpHistoryAccess.portOf(h.url);
+            McpHistoryAccess.Verdict v = access.verdict(host, port);
+            if (v == McpHistoryAccess.Verdict.ASK) v = decide(host, port, 1);
+            if (v != McpHistoryAccess.Verdict.ALLOW) {
+                throw new IllegalStateException("The user has not allowed AI agents to read Burp's Proxy history for the host '" + (host.isEmpty() ? "(unknown)" : host)
+                        + "'. They control this per domain in Burp's Settings > BurpShot > AI agent access. Do not ask again; use what the user gives you.");
+            }
+            return h;
+        }
+
+        public int hiddenInLastListing() {
+            return hidden;
+        }
+    }
+
+    private static final int MAX_ASKS_PER_CALL = 5;
+
+    /** The user's decision for one host (asks if there is none yet); a host the user does not answer for stays hidden. */
+    private McpHistoryAccess.Verdict decide(String host, int port, int items) {
+        if (host.isEmpty()) return McpHistoryAccess.Verdict.DENY;
+        McpHistoryAccess.Answer a;
+        try {
+            a = consent.ask(host, port, items);
+        } catch (RuntimeException e) {
+            a = McpHistoryAccess.Answer.DENY_SESSION;
+        }
+        if (a == null) a = McpHistoryAccess.Answer.DENY_SESSION;
+        access.record(host, a);
+        return a == McpHistoryAccess.Answer.ALLOW_SESSION || a == McpHistoryAccess.Answer.ALLOW_ALWAYS ? McpHistoryAccess.Verdict.ALLOW : McpHistoryAccess.Verdict.DENY;
+    }
+
+    private McpHistoryAccess.Answer askHistory(String host, int port, int items) {
+        Object[] opts = {"Allow for this session", "Always allow " + host, "Deny", "Always deny " + host};
+        int r = javax.swing.JOptionPane.showOptionDialog(Ui.window(panel),
+                "An AI agent connected over MCP wants to read Burp's Proxy history for:\n\n    " + host + (port == 80 || port == 443 ? "" : ":" + port)
+                        + "\n\nThat gives it the complete requests and responses it asks for from this host - including headers, cookies, tokens and bodies - "
+                        + "and it may pass them on to its AI service.\n\n"
+                        + "\"Always\" is saved with this Burp project; you can edit the lists in Burp's Settings > BurpShot > AI agent access.",
+                "BurpShot - AI agent access to the Proxy history", javax.swing.JOptionPane.DEFAULT_OPTION,
+                javax.swing.JOptionPane.WARNING_MESSAGE, null, opts, opts[2]);
+        return r == 0 ? McpHistoryAccess.Answer.ALLOW_SESSION : r == 1 ? McpHistoryAccess.Answer.ALLOW_ALWAYS
+                : r == 3 ? McpHistoryAccess.Answer.DENY_ALWAYS : McpHistoryAccess.Answer.DENY_SESSION;
+    }
+
+    /** The tool registry, for tests that call tools without a socket. */
+    McpTools toolsForTests() {
+        return tools;
+    }
+
+    /** The per-domain lists and answers, for tests and the settings panel. */
+    McpHistoryAccess access() {
+        return access;
+    }
+
+    /** "Ask me again": forgets this session's answers (the lists saved in the project stay). */
+    void resetHistoryPermission() {
+        access.forgetSession();
+    }
+
+    private String historyState() {
+        return "per domain - " + access.allowed().size() + " allowed and " + access.blocked().size() + " blocked in this Burp project, "
+                + access.sessionAnswers() + " answered this session; a new domain asks you first";
     }
 
     private String newToken() {
@@ -133,7 +254,14 @@ final class McpServer {
                 while (!ss.isClosed()) {
                     try {
                         Socket c = ss.accept();
-                        p.execute(() -> serve(c));
+                        clients.add(c);
+                        p.execute(() -> {
+                            try {
+                                serve(c);
+                            } finally {
+                                clients.remove(c);
+                            }
+                        });
                     } catch (IOException e) {
                         if (ss.isClosed()) break;
                     } catch (RuntimeException e) { // pool shut down
@@ -142,6 +270,7 @@ final class McpServer {
                 }
             }, "BurpShot-MCP-accept");
             acceptor.setDaemon(true);
+            acceptThread = acceptor;
             acceptor.start();
             log.accept("BurpShot MCP server listening on http://127.0.0.1:" + PORT + PATH + " (this computer only; bearer token required).");
             return null;
@@ -159,8 +288,34 @@ final class McpServer {
         } catch (IOException | RuntimeException ignored) {
         }
         http = null;
-        if (pool != null) pool.shutdownNow();
+        access.forgetSession(); // a new session with an agent asks again
+        for (Socket c : clients) { // end connections that are waiting for a client, so no worker stays blocked in a read
+            try {
+                c.close();
+            } catch (IOException | RuntimeException ignored) {
+            }
+        }
+        clients.clear();
+        ExecutorService p = pool;
         pool = null;
+        if (p != null) {
+            p.shutdownNow();
+            try {
+                p.awaitTermination(2, TimeUnit.SECONDS); // bounded: Burp must never hang on unload
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        Thread a = acceptThread;
+        acceptThread = null;
+        if (a != null && a != Thread.currentThread()) {
+            a.interrupt();
+            try {
+                a.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         log.accept("BurpShot MCP server stopped.");
     }
 
@@ -478,6 +633,69 @@ final class McpServer {
         return "npx -y mcp-remote " + url() + " --header \"Authorization:Bearer " + token + "\"";
     }
 
+    /**
+     * The "which domains may an agent read from the Proxy history" lists as a section of the settings page: one rule per line,
+     * saved with the current Burp project. Blocked wins over allowed.
+     */
+    javax.swing.JComponent accessPanel() {
+        javax.swing.JPanel p = new javax.swing.JPanel(new java.awt.BorderLayout(0, 4));
+        p.setOpaque(false);
+        javax.swing.JLabel note = new javax.swing.JLabel("<html>Which domains an AI agent (MCP) may read from Burp's Proxy history. Saved with the <b>current Burp project</b>. "
+                + "One per line: <code>example.com</code>, <code>*.example.com</code> (subdomains), <code>host:8443</code>. "
+                + "A domain on neither list asks you the first time an agent wants it. Blocked wins.</html>");
+        p.add(note, java.awt.BorderLayout.NORTH);
+        javax.swing.JTextArea allow = area(access.allowed()), block = area(access.blocked());
+        javax.swing.JPanel lists = new javax.swing.JPanel(new java.awt.GridLayout(1, 2, 8, 0));
+        lists.setOpaque(false);
+        lists.add(titled("Always allowed", allow));
+        lists.add(titled("Always blocked", block));
+        p.add(lists, java.awt.BorderLayout.CENTER);
+        javax.swing.JPanel south = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 2));
+        south.setOpaque(false);
+        javax.swing.JLabel state = new javax.swing.JLabel(" ");
+        Runnable apply = () -> {
+            access.setLists(allow.getText(), block.getText());
+            allow.setText(String.join("\n", access.allowed()));
+            block.setText(String.join("\n", access.blocked()));
+            state.setText("Saved: " + access.allowed().size() + " allowed, " + access.blocked().size() + " blocked");
+        };
+        javax.swing.JButton save = new javax.swing.JButton("Apply");
+        save.addActionListener(e -> apply.run());
+        javax.swing.JButton forget = new javax.swing.JButton("Forget this session's answers");
+        forget.setToolTipText("Domains you answered Allow / Deny for \"this session\" are asked again. The lists above stay");
+        forget.addActionListener(e -> {
+            resetHistoryPermission();
+            state.setText("Session answers forgotten");
+        });
+        java.awt.event.FocusAdapter onLeave = new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusLost(java.awt.event.FocusEvent e) {
+                apply.run();
+            }
+        };
+        allow.addFocusListener(onLeave);
+        block.addFocusListener(onLeave);
+        south.add(save);
+        south.add(forget);
+        south.add(state);
+        p.add(south, java.awt.BorderLayout.SOUTH);
+        return p;
+    }
+
+    private static javax.swing.JTextArea area(List<String> rules) {
+        javax.swing.JTextArea a = new javax.swing.JTextArea(String.join("\n", rules), 6, 20);
+        a.setLineWrap(false);
+        return a;
+    }
+
+    private static javax.swing.JComponent titled(String title, javax.swing.JTextArea a) {
+        javax.swing.JPanel p = new javax.swing.JPanel(new java.awt.BorderLayout(0, 2));
+        p.setOpaque(false);
+        p.add(new javax.swing.JLabel(title), java.awt.BorderLayout.NORTH);
+        p.add(Ui.fast(new javax.swing.JScrollPane(a)), java.awt.BorderLayout.CENTER);
+        return p;
+    }
+
     void showInfo(Component parent) {
         java.awt.Window w = Ui.window(parent);
         javax.swing.JDialog d = new javax.swing.JDialog(w, "BurpShot - AI agent access (MCP)", java.awt.Dialog.ModalityType.MODELESS);
@@ -488,11 +706,13 @@ final class McpServer {
         ta.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, Math.max(16, new javax.swing.JLabel().getFont().getSize() + 4)));
         Runnable fill = () -> ta.setText("Status: " + (isRunning() ? "RUNNING" : "off (tick \"AI agent access (MCP)\" to start it)") + "\n"
                 + "Address: " + url() + "   (this computer only)\n"
-                + "Access token: " + token + "\n\n"
+                + "Access token: " + token + "\n"
+                + "Proxy history: " + historyState() + "\n\n"
                 + "Claude Code:\n" + claudeCodeCommand() + "\n\n"
                 + "Other clients (JSON):\n" + jsonConfig() + "\n\n"
                 + "Clients that only speak stdio:\n" + stdioBridge() + "\n\n"
                 + "What an agent can do: everything the tabs do (create captures, add / edit / order layers, filters, annotations, drawing, crop, settings, render, save PNG to the screenshot folder). "
+                + "Reading Burp's Proxy history (requests, responses, cookies) is decided per domain: you are asked the first time a host comes up, and the domains you always allow or block are listed in Burp's Settings > BurpShot > AI agent access (saved with the Burp project). "
                 + "It cannot reach Share destinations, passwords or encryption. Every change is one undo step. Switch it off when you do not need it; the token stays on this computer only - treat it like a password.");
         fill.run();
         ta.setCaretPosition(0);
@@ -505,10 +725,18 @@ final class McpServer {
         renew.addActionListener(e -> {
             if (javax.swing.JOptionPane.showConfirmDialog(d, "Create a new token? Agents using the old one will be refused.", "New token", javax.swing.JOptionPane.OK_CANCEL_OPTION) == javax.swing.JOptionPane.OK_OPTION) {
                 token = newToken();
+                access.forgetSession();
                 fill.run();
             }
         });
         buttons.add(renew);
+        javax.swing.JButton reset = new javax.swing.JButton("Forget this session's answers");
+        reset.setToolTipText("Forget the Allow / Deny answers of this session: you are asked again when an agent wants a host. The domains saved in the project stay");
+        reset.addActionListener(e -> {
+            resetHistoryPermission();
+            fill.run();
+        });
+        buttons.add(reset);
         javax.swing.JButton close = new javax.swing.JButton("Close");
         close.addActionListener(e -> d.dispose());
         buttons.add(close);

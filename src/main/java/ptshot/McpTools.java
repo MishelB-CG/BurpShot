@@ -32,6 +32,11 @@ final class McpTools {
 
         /** One item by absolute index, or null. */
         HistoryItem historyItem(int index);
+
+        /** How many items the last {@link #history} call left out because their host is not allowed (0 when nothing is held back). */
+        default int hiddenInLastListing() {
+            return 0;
+        }
     }
 
     static final class HistoryItem {

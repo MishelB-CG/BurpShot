@@ -12,6 +12,17 @@ final class Ui {
     /** Burp's main frame (from the Montoya API); null outside Burp (tests). */
     static volatile Frame suite;
 
+    /**
+     * Scroll panes that hold forms scroll one pixel per wheel step by default (a long settings page takes ages to cross); this makes one wheel
+     * notch move about three rows, and a click in the scroll bar track about a page.
+     */
+    static <T extends javax.swing.JScrollPane> T fast(T sp) {
+        sp.getVerticalScrollBar().setUnitIncrement(24);
+        sp.getVerticalScrollBar().setBlockIncrement(240);
+        sp.getHorizontalScrollBar().setUnitIncrement(24);
+        return sp;
+    }
+
     static Window window(Component c) {
         Window w = c == null ? null : SwingUtilities.getWindowAncestor(c);
         return w != null ? w : suite;
