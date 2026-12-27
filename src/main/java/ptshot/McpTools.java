@@ -33,6 +33,21 @@ final class McpTools {
         /** One item by absolute index, or null. */
         HistoryItem historyItem(int index);
 
+        /** Number of messages in the Proxy WebSocket history. */
+        default int webSocketSize() {
+            return 0;
+        }
+
+        /** WebSocket messages {@code from..from+count-1} (0 = oldest) whose upgrade URL matches {@code urlRegex} (null = all); payloads are not loaded. */
+        default List<WsItem> webSocketHistory(int from, int count, String urlRegex) {
+            return new java.util.ArrayList<>();
+        }
+
+        /** One WebSocket message by absolute index with its payload, or null. */
+        default WsItem webSocketItem(int index) {
+            return null;
+        }
+
         /** How many items the last {@link #history} call left out because their host is not allowed (0 when nothing is held back). */
         default int hiddenInLastListing() {
             return 0;
@@ -43,6 +58,14 @@ final class McpTools {
         int index;
         String method, url, status, mime;
         String request, response; // as text, response body decompressed; null if not loaded / none
+    }
+
+    /** One Proxy WebSocket history message as plain data. */
+    static final class WsItem {
+        int index, length;
+        String url, time, preview;
+        boolean toServer, edited;
+        byte[] payload; // only when loaded with webSocketItem
     }
 
     interface Handler {

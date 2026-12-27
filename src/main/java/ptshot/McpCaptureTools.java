@@ -253,6 +253,24 @@ final class McpCaptureTools {
                         return map("history_size", n, "items", l);
                     });
 
+            t.add("list_burp_websocket_history", "List Burp's Proxy WebSocket history (newest last): index, URL, direction, time, size and a short preview. Use the indices with add_websocket_layer. Returns at most 100 items per call. Only items of domains the user allowed are shown; the user is asked the first time a domain comes up.", true,
+                    schema(NONE, "from", integer("First index to list (0 = oldest). Default: the last 'count' items."), "count", integer("How many (1-100, default 25)."),
+                            "url_regex", str("Only items whose WebSocket URL matches this regular expression (max 300 characters).")), a -> {
+                        int n = t.host.webSocketSize(), count = a.integer("count", 1, 100, 25);
+                        int from = a.given("from") ? a.integer("from", 0, Math.max(0, n), 0) : Math.max(0, n - count);
+                        List<Object> l = new ArrayList<>();
+                        for (McpTools.WsItem w : t.host.webSocketHistory(from, count, a.str("url_regex", null))) {
+                            l.add(map("index", w.index, "url", WebSocketText.wsUrl(w.url), "direction", w.toServer ? "CLIENT_TO_SERVER" : "SERVER_TO_CLIENT", "time", w.time,
+                                    "bytes", w.length, "preview", w.preview));
+                        }
+                        int hidden = t.host.hiddenInLastListing();
+                        if (hidden > 0) {
+                            return map("history_size", n, "items", l, "hidden_items", hidden,
+                                    "note", hidden + " item(s) are left out: their domain is not allowed (or the user has not answered yet). The user decides this per domain; do not try to get around it.");
+                        }
+                        return map("history_size", n, "items", l);
+                    });
+
             t.add("add_capture_from_burp_history", "Open a new capture from a Proxy history item: its request and response as layers (the same as right-click > Send to BurpShot).", false,
                     schema(new String[]{"index"}, "index", integer("History index (see list_burp_history)."), "include_response", bool("Default true."), "title", str("Tab title.")), a -> {
                         McpTools.HistoryItem h = t.host.historyItem(a.integer("index", 0, Integer.MAX_VALUE / 2, 0));

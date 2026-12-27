@@ -74,7 +74,7 @@ After loading, a **BurpShot** tab appears in Burp's top tab bar and a *Send to B
 ## 2. Quick start
 
 1. In Proxy, Repeater, Logger, Target... right-click one or more requests -> **Extensions -> BurpShot -> Send to BurpShot**.
-   Each request (with its response) opens as its own capture tab.
+   Each request (with its response) opens as its own capture tab. WebSocket messages work the same way from the WebSocket history, see [9.6](#96-websocket-messages).
 
    **Shortcut:** select the request(s) in a table (Proxy history, Intruder results, Organizer, site map) or click into a message editor and press **Ctrl+Alt+B**. (Ctrl+B is Burp's own *Base64-encode selection*, so it is not used.) The shortcut can be changed or removed in Burp under *Settings -> User interface -> Hotkeys*; look for *BurpShot: Send to BurpShot*.
 
@@ -595,6 +595,25 @@ For pixel-exact output of what Burp itself shows (e.g. its *Render* tab):
 
 Multi-monitor and HiDPI aware. On macOS, Burp needs the Screen Recording permission.
 
+### 9.6 WebSocket messages
+
+In Burp's **Proxy -> WebSocket history** (or a WebSocket message editor) select one or more messages, right-click and choose **Extensions -> BurpShot -> Send to BurpShot**. They open as one capture with a single text layer:
+
+```
+Client -> Server
+{
+  "action":"subscribe"
+}
+
+Server -> Client
+{"ok":true}
+```
+
+* One block per message: a **Client -> Server** or **Server -> Client** heading, then the payload (no address, numbering or timestamps). JSON payloads are pretty-printed; a payload that is not text is shown as a hex dump (first 256 bytes); a message you edited in Burp's interception shows the edited payload and is marked `(edited)`.
+* It is an ordinary text layer: edit it, hide lines, add boxes / arrows / redactions, set its width and font like any other. Up to 500 messages and 100,000 characters per message are taken.
+* To mix it with the HTTP side, put the upgrade request (the `GET ... Upgrade: websocket` request from the HTTP history) in the same capture with the **Request** layer button, or let an agent do it (see below).
+* The Ctrl+Alt+B shortcut is not available there: Burp offers hotkeys for HTTP messages only.
+
 ---
 
 ## 10. Terminal layer
@@ -925,7 +944,7 @@ For clients that only speak stdio, the info window also shows an `npx mcp-remote
 |---|---|
 | Captures | `list_captures`, `get_capture`, `create_capture`, `close_capture`, `rename_capture`, `select_capture`, `set_capture_options` (scale, max width, transparent / own background colour, border / curvature / shadow), `undo`, `redo` |
 | Output | `render_capture` (returns the image so the agent can check it), `save_capture_png`, `copy_capture_image`, `export_capture_archive`, `import_capture_archive` |
-| Add layers | `add_http_layer`, `add_text_layer`, `add_terminal_layer`, `add_table_layer`, `add_image_layer`, `add_rendered_html`; from Burp: `list_burp_history`, `add_capture_from_burp_history` (and `history_index` in `add_http_layer`) |
+| Add layers | `add_http_layer`, `add_text_layer`, `add_terminal_layer`, `add_table_layer`, `add_image_layer`, `add_rendered_html`; from Burp: `list_burp_history`, `add_capture_from_burp_history` (and `history_index` in `add_http_layer`); WebSocket: `add_websocket_layer` (give messages, or indices from `list_burp_websocket_history`; the WebSocket history follows the same per-domain permission as the HTTP history) |
 | Manage layers | `get_layer`, `delete_layer`, `duplicate_layer`, `move_layer`, `select_layer`, `convert_layer_to_image`, `get_layout` |
 | Style and position | `set_layer_style` (label, alignment, fonts, background, side-by-side, separators, wrapping, max lines, border, manual position / size) |
 | Text | `set_layer_text`, `replace_text`, `edit_lines` (delete / collapse / keep only), `collapse_text`, `reset_layer_text`, `find_in_layers` |

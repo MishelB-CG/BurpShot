@@ -65,6 +65,57 @@ final class McpLayerTools {
                     return t.layerInfo(cp, b, true);
                 });
 
+        t.add("add_websocket_layer", "Add a WebSocket layer: a transcript of WebSocket messages (a 'Client -> Server' / 'Server -> Client' heading and the payload; JSON is pretty-printed, binary shown as hex). Give the messages yourself, or indices from list_burp_websocket_history. It is a text layer, so filters, annotations and editing work as usual.", false,
+                schema(NONE, "capture", CAPTURE,
+                        "messages", arr(obj("One message.", "direction", enumOf("Which way it went.", "CLIENT_TO_SERVER", "SERVER_TO_CLIENT"),
+                                "payload", str("The message text.")), "Messages in order (max " + WebSocketText.MAX_FRAMES + ")."),
+                        "history_indices", arr(integer(null), "Instead of 'messages': indices from list_burp_websocket_history (max " + WebSocketText.MAX_FRAMES + ")."),
+                        "pretty", bool("Pretty-print JSON payloads (default true)."), "label", str("Layer name (default 'WebSocket')."), "position", POSITION), a -> {
+                    CapturePanel cp = t.capture(a);
+                    McpTools.checkRoom(cp);
+                    List<WebSocketText.Frame> frames = new ArrayList<>();
+                    if (a.given("history_indices")) {
+                        if (t.host == null) throw new IllegalArgumentException("Burp history is not available.");
+                        List<Object> ix = a.list("history_indices");
+                        if (ix.size() > WebSocketText.MAX_FRAMES) throw new IllegalArgumentException("Too many messages (max " + WebSocketText.MAX_FRAMES + ").");
+                        for (Object o : ix) {
+                            if (!(o instanceof Number)) throw new IllegalArgumentException("'history_indices' must be numbers.");
+                            McpTools.WsItem w = t.host.webSocketItem(((Number) o).intValue());
+                            if (w == null) throw new IllegalArgumentException("No such WebSocket history item: " + o);
+                            WebSocketText.Frame f = new WebSocketText.Frame();
+                            f.toServer = w.toServer;
+                            f.payload = w.payload == null ? new byte[0] : w.payload;
+                            f.time = w.time;
+                            f.edited = w.edited;
+                            frames.add(f);
+                        }
+                    } else {
+                        List<Object> ms = a.list("messages");
+                        if (ms == null || ms.isEmpty()) throw new IllegalArgumentException("Give 'messages' or 'history_indices'.");
+                        if (ms.size() > WebSocketText.MAX_FRAMES) throw new IllegalArgumentException("Too many messages (max " + WebSocketText.MAX_FRAMES + ").");
+                        for (Object o : ms) {
+                            if (!(o instanceof Map)) throw new IllegalArgumentException("Each message must be an object with 'direction' and 'payload'.");
+                            @SuppressWarnings("unchecked")
+                            Args m = new Args((Map<String, Object>) o);
+                            String dir = m.word("direction", "CLIENT_TO_SERVER", "SERVER_TO_CLIENT");
+                            if (dir == null) throw new IllegalArgumentException("Each message needs a 'direction'.");
+                            WebSocketText.Frame f = new WebSocketText.Frame();
+                            f.toServer = dir.startsWith("CLIENT");
+                            f.payload = McpTools.clean(McpTools.text(m, "payload")).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                            frames.add(f);
+                        }
+                    }
+                    Block b = ((MainPanel) t.panel).webSocketBlock(WebSocketText.format(frames, a.bool("pretty", true)));
+                    if (a.given("label")) {
+                        b.label = label(a);
+                    }
+                    cp.agent(b, () -> {
+                        cp.agentInsert(b, at(a));
+                        return null;
+                    });
+                    return t.layerInfo(cp, b, true);
+                });
+
         t.add("add_terminal_layer", "Add a terminal window layer: pasted command output in a Windows cmd / PowerShell / Ubuntu / Kali / macOS look. ANSI colour codes (ESC[...m) in the text are kept and drawn. See list_terminal_presets.", false,
                 schema(new String[]{"text"}, "capture", CAPTURE, "text", str("Terminal output; may contain ANSI escape sequences."),
                         "preset", str("Colour scheme name (default 'Kali')."), "theme", enumOf("Dark or light variant (default: the scheme's)", "DARK", "LIGHT"),

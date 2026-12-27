@@ -319,6 +319,23 @@ final class MainPanel extends JPanel {
         addTab(t, st.scale, st.maxWidth, blocks, true, null, true);
     }
 
+    /** A new capture holding one WebSocket transcript layer ({@link WebSocketText}). */
+    void addWebSocket(String url, String transcript) {
+        List<Block> blocks = new ArrayList<>();
+        blocks.add(webSocketBlock(transcript));
+        String host = McpHistoryAccess.hostOf(url);
+        String t = "#" + (++counter) + " WS " + (host.isEmpty() ? "messages" : host.length() > 24 ? host.substring(0, 24) + "..." : host);
+        addTab(t, st.scale, st.maxWidth, blocks, true, null, true);
+    }
+
+    /** The text layer for a WebSocket transcript: no label (the first line already says "WebSocket"). */
+    Block webSocketBlock(String transcript) {
+        Block b = Block.custom("WebSocket", st);
+        b.showLabel = false;
+        b.text = transcript;
+        return b;
+    }
+
     /** @param id the saved id (null = a new capture); @param fresh true for new captures, which still have to be saved */
     private CapturePanel addTab(String title, double scale, int maxWidth, List<Block> blocks, boolean select, String id, boolean fresh) {
         final CapturePanel[] holder = new CapturePanel[1];

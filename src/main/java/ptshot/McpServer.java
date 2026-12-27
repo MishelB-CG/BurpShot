@@ -40,7 +40,7 @@ import static ptshot.McpJson.tidy;
  */
 final class McpServer {
     static final int PORT = 6789;
-    static final String VERSION = "0.4.14";
+    static final String VERSION = "0.4.15";
     private static final String PATH = "/mcp";
     private static final int MAX_BODY = 48 << 20, MAX_TEXT_OUT = 1 << 20;
     private static final String[] PROTOCOLS = {"2025-06-18", "2025-03-26", "2024-11-05"};
@@ -140,6 +140,43 @@ final class McpServer {
                         + "'. They control this per domain in Burp's Settings > BurpShot > AI agent access. Do not ask again; use what the user gives you.");
             }
             return h;
+        }
+
+        public int webSocketSize() {
+            return inner.webSocketSize(); // a bare count
+        }
+
+        public List<McpTools.WsItem> webSocketHistory(int from, int count, String urlRegex) {
+            List<McpTools.WsItem> out = new ArrayList<>();
+            int[] asked = {0};
+            hidden = 0;
+            for (McpTools.WsItem w : inner.webSocketHistory(from, count, urlRegex)) {
+                if (verdictFor(w.url, asked) == McpHistoryAccess.Verdict.ALLOW) out.add(w);
+                else hidden++;
+            }
+            return out;
+        }
+
+        public McpTools.WsItem webSocketItem(int index) {
+            McpTools.WsItem w = inner.webSocketItem(index);
+            if (w == null) return null;
+            if (verdictFor(w.url, new int[]{0}) != McpHistoryAccess.Verdict.ALLOW) {
+                String host = McpHistoryAccess.hostOf(w.url);
+                throw new IllegalStateException("The user has not allowed AI agents to read Burp's Proxy history for the host '" + (host.isEmpty() ? "(unknown)" : host)
+                        + "'. They control this per domain in Burp's Settings > BurpShot > AI agent access. Do not ask again; use what the user gives you.");
+            }
+            return w;
+        }
+
+        private McpHistoryAccess.Verdict verdictFor(String url, int[] asked) {
+            String host = McpHistoryAccess.hostOf(url);
+            int port = McpHistoryAccess.portOf(url);
+            McpHistoryAccess.Verdict v = access.verdict(host, port);
+            if (v == McpHistoryAccess.Verdict.ASK && asked[0] < MAX_ASKS_PER_CALL) {
+                asked[0]++;
+                v = decide(host, port, 1);
+            }
+            return v;
         }
 
         public int hiddenInLastListing() {

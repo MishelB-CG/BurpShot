@@ -34,6 +34,8 @@ public class PtScreenshotExtension implements BurpExtension {
     /** One snapshot of the Proxy history serves all the calls of an interaction (each api.proxy().history() copies the whole list). */
     private List<burp.api.montoya.proxy.ProxyHttpRequestResponse> histCache;
     private long histAt;
+    private List<burp.api.montoya.proxy.ProxyWebSocketMessage> wsCache;
+    private long wsAt;
     private javax.swing.Timer histDrop;
 
     private synchronized List<burp.api.montoya.proxy.ProxyHttpRequestResponse> hist() {
@@ -50,8 +52,23 @@ public class PtScreenshotExtension implements BurpExtension {
         return histCache;
     }
 
+    private synchronized List<burp.api.montoya.proxy.ProxyWebSocketMessage> wsHist() {
+        long now = System.nanoTime();
+        if (wsCache == null || now - wsAt > 2_000_000_000L) {
+            wsCache = api.proxy().webSocketHistory();
+            wsAt = now;
+        }
+        if (histDrop == null) {
+            histDrop = new javax.swing.Timer(3000, e -> dropHist());
+            histDrop.setRepeats(false);
+        }
+        histDrop.restart();
+        return wsCache;
+    }
+
     private synchronized void dropHist() {
         histCache = null;
+        wsCache = null;
     }
 
     @Override
@@ -142,6 +159,27 @@ public class PtScreenshotExtension implements BurpExtension {
                         return out;
                     }
 
+                    public int webSocketSize() {
+                        return wsHist().size();
+                    }
+
+                    public List<McpTools.WsItem> webSocketHistory(int from, int count, String urlRegex) {
+                        java.util.regex.Pattern pat = urlRegex == null || urlRegex.isEmpty() ? null : McpTools.regex(urlRegex, false);
+                        List<McpTools.WsItem> out = new ArrayList<>();
+                        List<burp.api.montoya.proxy.ProxyWebSocketMessage> all = wsHist();
+                        for (int i = Math.max(0, from); i < all.size() && out.size() < count; i++) {
+                            McpTools.WsItem w = describeWs(all.get(i), i, false);
+                            if (pat != null && !pat.matcher(new McpTools.TimedSeq(w.url, 1000)).find()) continue;
+                            out.add(w);
+                        }
+                        return out;
+                    }
+
+                    public McpTools.WsItem webSocketItem(int index) {
+                        List<burp.api.montoya.proxy.ProxyWebSocketMessage> all = wsHist();
+                        return index < 0 || index >= all.size() ? null : describeWs(all.get(index), index, true);
+                    }
+
                     public McpTools.HistoryItem historyItem(int index) {
                         List<burp.api.montoya.proxy.ProxyHttpRequestResponse> all = hist();
                         return index < 0 || index >= all.size() ? null : describe(all.get(index), index, true);
@@ -187,6 +225,42 @@ public class PtScreenshotExtension implements BurpExtension {
             }
         });
 
+        // right-click in the WebSocket history or a WebSocket message editor
+        try {
+            api.userInterface().registerContextMenuItemsProvider(new ContextMenuItemsProvider() {
+                @Override
+                public List<Component> provideMenuItems(burp.api.montoya.ui.contextmenu.WebSocketContextMenuEvent event) {
+                    List<WebSocketText.Frame> frames = new ArrayList<>();
+                    String[] url = {""};
+                    for (burp.api.montoya.ui.contextmenu.WebSocketMessage m : event.selectedWebSocketMessages()) {
+                        if (frames.size() >= WebSocketText.MAX_FRAMES) break;
+                        if (frames.isEmpty()) url[0] = urlOf(m);
+                        frames.add(frameOf(m, null));
+                    }
+                    if (frames.isEmpty()) {
+                        event.messageEditorWebSocket().ifPresent(e -> {
+                            url[0] = urlOf(e.webSocketMessage());
+                            frames.add(frameOf(e.webSocketMessage(), e.getContents()));
+                        });
+                    }
+                    if (frames.isEmpty()) return new ArrayList<>();
+                    JMenuItem mi = new JMenuItem("Send to BurpShot");
+                    mi.addActionListener(e -> SwingUtilities.invokeLater(() -> {
+                        try {
+                            if (panel != null) panel.addWebSocket(url[0], WebSocketText.format(frames, true));
+                        } catch (Throwable t) {
+                            api.logging().logToError("BurpShot: " + t);
+                        }
+                    }));
+                    List<Component> out = new ArrayList<>();
+                    out.add(mi);
+                    return out;
+                }
+            });
+        } catch (Throwable t) { // an older Burp without WebSocket context menus
+            api.logging().logToError("BurpShot: no WebSocket menu entry: " + t);
+        }
+
         // keyboard shortcut: works wherever Burp offers hotkeys (message editors, Proxy history, Intruder results, Organizer, site map)
         HotKeyHandler hotKeyHandler = event -> {
             List<HttpRequestResponse> items = new ArrayList<>();
@@ -226,6 +300,48 @@ public class PtScreenshotExtension implements BurpExtension {
         });
         api.logging().logToOutput("BurpShot loaded. Right-click a request -> Extensions -> BurpShot, or press " + HOTKEY
                 + " (" + registered + " hotkey contexts registered; change it in Settings -> User interface -> Hotkeys).");
+    }
+
+    private static String urlOf(burp.api.montoya.ui.contextmenu.WebSocketMessage m) {
+        try {
+            return m.upgradeRequest().url();
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    /** One WebSocket message as a transcript frame; {@code contents} = what a message editor currently holds (null = the message's own payload). */
+    private static WebSocketText.Frame frameOf(burp.api.montoya.ui.contextmenu.WebSocketMessage m, ByteArray contents) {
+        WebSocketText.Frame f = new WebSocketText.Frame();
+        f.toServer = m.direction() == burp.api.montoya.websocket.Direction.CLIENT_TO_SERVER;
+        ByteArray p = contents != null ? contents : m.payload();
+        if (m instanceof burp.api.montoya.proxy.ProxyWebSocketMessage) {
+            burp.api.montoya.proxy.ProxyWebSocketMessage pm = (burp.api.montoya.proxy.ProxyWebSocketMessage) m;
+            f.time = WebSocketText.clock(pm.time());
+            ByteArray ed = pm.editedPayload();
+            if (contents == null && ed != null && ed.length() > 0) {
+                p = ed;
+                f.edited = true;
+            }
+        }
+        f.payload = p == null ? new byte[0] : p.getBytes();
+        return f;
+    }
+
+    /** A Proxy WebSocket history message as plain data for the MCP tools; the payload is only loaded when {@code full}. */
+    private McpTools.WsItem describeWs(burp.api.montoya.proxy.ProxyWebSocketMessage m, int index, boolean full) {
+        McpTools.WsItem w = new McpTools.WsItem();
+        w.index = index;
+        w.url = urlOf(m);
+        WebSocketText.Frame f = frameOf(m, null);
+        w.toServer = f.toServer;
+        w.time = f.time;
+        w.edited = f.edited;
+        w.length = f.payload.length;
+        String t = WebSocketText.decode(f.payload);
+        w.preview = t == null ? "[binary]" : t.length() > 80 ? t.substring(0, 80) + "..." : t;
+        if (full) w.payload = f.payload;
+        return w;
     }
 
     /** A Proxy history item as plain data for the MCP tools; the message texts are only built when {@code full}. */
