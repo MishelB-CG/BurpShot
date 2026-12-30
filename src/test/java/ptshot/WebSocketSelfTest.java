@@ -46,7 +46,10 @@ public class WebSocketSelfTest {
         String t = WebSocketText.format(fr, true);
         check("each message has a Client -> Server / Server -> Client heading", t.startsWith("Client -> Server\n{") && t.contains("\n\nServer -> Client\nhello"));
         check("no address, numbering or time is shown", !t.contains("WebSocket") && !t.contains("#1") && !t.contains("12:03:41") && !t.contains("wss://"));
-        check("JSON payloads are pretty-printed", t.contains("{\n  \"action\":\"subscribe\""));
+        check("short JSON payloads stay on one line in the Pretty view", t.contains("{\"action\":\"subscribe\",\"ch\":[1,2]}"));
+        Json.width = 0;
+        check("with JSON width 0 they are one value per line, like Burp", WebSocketText.format(fr, true).contains("{\n  \"action\":\"subscribe\""));
+        Json.width = 120;
         check("non-English text is kept", t.contains("\u05e9\u05dc\u05d5\u05dd"));
         check("pretty can be switched off", WebSocketText.format(fr, false).contains("{\"action\":\"subscribe\",\"ch\":[1,2]}"));
         check("plain http becomes ws", WebSocketText.wsUrl("http://a/b").equals("ws://a/b") && WebSocketText.wsUrl("ws://a").equals("ws://a"));
@@ -146,7 +149,7 @@ public class WebSocketSelfTest {
         CapturePanel cp = panel[0].selectedCapture();
         Block b = cp.blocks().get(cp.blocks().size() - 1);
         check("a layer is added from given messages", b.kind == Block.Kind.CUSTOM && b.text.startsWith("Client -> Server\n") && b.text.contains("\n\nServer -> Client\nok"));
-        check("the layer's JSON is pretty-printed and it has no label row", b.text.contains("{\n  \"q\":\"x\"\n}") && !b.showLabel);
+        check("the layer has no label row and short JSON stays on one line", b.text.contains("Client -> Server\n{\"q\":\"x\"}") && !b.showLabel);
 
         Map<String, Object> bad = new HashMap<>();
         List<Object> one = new ArrayList<>();

@@ -45,6 +45,7 @@ final class MainPanel extends JPanel {
         this.persist = persist;
         this.themer = themer;
         this.store = store;
+        Json.width = st.jsonWidth;
         saveTimer = new javax.swing.Timer(1000, e -> saveNow());
         saveTimer.setRepeats(false);
         bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
@@ -178,6 +179,7 @@ final class MainPanel extends JPanel {
             CapturePanel cp = addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, false, id, false);
             cp.setMaxHeight(r.maxHeight);
             cp.setRatio(r.ratio);
+        cp.setSide(r.side);
             cp.setFrame(r.frame);
         }
 
@@ -277,6 +279,7 @@ final class MainPanel extends JPanel {
         CapturePanel cp = addTab(r.title, r.scale, r.maxWidth < 0 ? st.maxWidth : r.maxWidth, r.blocks, true, null, true);
         cp.setMaxHeight(r.maxHeight);
         cp.setRatio(r.ratio);
+        cp.setSide(r.side);
         cp.setFrame(r.frame);
     }
 
@@ -348,6 +351,7 @@ final class MainPanel extends JPanel {
         if (fresh) {
             holder[0].setMaxHeight(st.maxHeight);
             holder[0].setRatio(st.ratio);
+            holder[0].setSide(st.sideBySide);
         }
         themer.accept(holder[0]);
         tabs.addTab(title, holder[0]);
@@ -474,6 +478,7 @@ final class MainPanel extends JPanel {
 
     /** A setting was changed in the settings page or dialog: save it and redraw every capture. */
     private void settingsApplied() {
+        Json.width = st.jsonWidth;
         persist.accept(st);
         for (Component c : tabs.getComponents()) if (c instanceof CapturePanel) ((CapturePanel) c).globalsChanged();
     }

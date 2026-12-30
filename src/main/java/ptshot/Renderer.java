@@ -169,9 +169,20 @@ final class Renderer {
 
     /** @param ratio width : height of the finished image (0 = free): the text re-wraps (wider or narrower) until the image has that shape. */
     static Result renderFull(List<Block> blocks, Settings st, double S, int maxWidth, int maxHeight, double ratio, Border frame) {
+        return renderFull(blocks, st, S, maxWidth, maxHeight, ratio, false, frame);
+    }
+
+    /** {@code side}: every layer in ONE row (request | response | ...) instead of stacked; a capture is one or the other, never both. */
+    static Result renderFull(List<Block> blocks, Settings st, double S, int maxWidth, int maxHeight, double ratio, boolean side, Border frame) {
         BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
         Graphics2D mg = scratch.createGraphics();
         hints(mg);
+        // a ratio decides the shape: Max width and Max height do not apply then (unless free redactions stop the ratio from being applied)
+        final boolean ratioOn = ratio > 0 && !hidesByPosition(blocks);
+        if (ratioOn) {
+            maxWidth = 0;
+            maxHeight = 0;
+        }
         final boolean clear = frame != null && frame.noCanvas;   // no background at all: transparent, and no margin around the layers
         int margin = clear ? 0 : px(st.margin, S), rowGap = px(st.rowGap, S), colGap = px(st.colGap, S);
         int innerLimit = maxWidth > 0 ? Math.max(px(100, S), px(maxWidth, S) - 2 * margin) : 0;
@@ -186,6 +197,12 @@ final class Renderer {
                 r.add(b);
                 brow.add(r);
             }
+        }
+        if (side) {
+            List<Block> one = new ArrayList<>();
+            for (List<Block> r : brow) one.addAll(r);
+            brow.clear();
+            if (!one.isEmpty()) brow.add(one);
         }
         final int fpad = frame != null && !frame.strokeNone() && frame.shadow > 0 ? frame.blurPx(S) + frame.offsetPx(S) + 1 : 0;
         Lay lay = layout(brow, st, S, mg, innerLimit, colGap);
@@ -227,7 +244,20 @@ final class Renderer {
         List<Rule> rules = new ArrayList<>();
         int[] size = place(rows, all, st, S, margin, rowGap, colGap, rules);
         String heightNote = ratioNote;
-        if (maxHeight > 0) {
+        if (ratioOn) {
+            // still too tall for the ratio although the text cannot get any wider: shorten it (marked lines are kept), then shrink images
+            int target = (int) Math.floor((size[0] + 2.0 * fpad) / ratio) - 2 * fpad;
+            if (target > 0 && size[1] > target * 1.05) {
+                String fn = fitHeight(rows, all, st, S, margin, rowGap, colGap, target);
+                rules.clear();
+                size = place(rows, all, st, S, margin, rowGap, colGap, rules);
+                heightNote = null;
+                if (fn != null) {
+                    fn = fn.replace("the height limit", "the ratio " + Ratio.format(ratio)).replace("taller than the limit", "taller than the ratio allows");
+                    heightNote = heightNote == null ? fn : heightNote + "; " + fn;
+                }
+            }
+        } else if (maxHeight > 0) {
             int limit = px(maxHeight, S) - 2 * fpad;
             if (size[1] > limit) {
                 if (hidesByPosition(blocks)) {
@@ -434,7 +464,7 @@ final class Renderer {
             bestErr = Math.abs(Math.log(rLo / ratio));
             if (rLo > ratio * 1.05) note = "ratio " + Ratio.format(ratio) + " not reached: the content cannot be made any taller (images, tables and manual sizes keep their size)";
         } else if (rHi < ratio) { // even the widest column is taller than the ratio asks for
-            if (rHi < ratio / 1.05) note = "ratio " + Ratio.format(ratio) + " not reached: the text is already as wide as it gets (5000 px); set a Max height to trim it";
+            if (rHi < ratio / 1.05) note = "ratio " + Ratio.format(ratio) + " not reached: the text is already as wide as it gets (5000 px)";
         } else {
             int a = lo, b = hi;
             while (b - a > Math.max(1, (int) S)) {

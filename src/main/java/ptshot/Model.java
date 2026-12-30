@@ -556,6 +556,164 @@ final class Block {
 final class Json {
     private Json() {}
 
+    /** Width of the Pretty view's JSON (Settings.jsonWidth); 0 = Burp-style, one value per line. */
+    static volatile int width = 120;
+
+    /** The Pretty view of a JSON text: {@link #fit} at the current width, or {@link #pretty} (width 0, or text that is not strict JSON). */
+    static String prettyView(String s) {
+        int w = width;
+        if (w > 0) {
+            try {
+                return fit(s, w);
+            } catch (RuntimeException ignored) {
+                // not strict JSON (a placeholder, a cut text): the plain pretty printer copes with that
+            }
+        }
+        return pretty(s);
+    }
+
+    private static final class Node {
+        char kind;                 // 'o' object, 'a' array, 'v' value (string / number / literal)
+        String text;               // 'v': the token as written
+        List<String> keys;         // 'o': keys as written, with their quotes
+        List<Node> kids;
+        int len = -1;              // length of the one-line form
+    }
+
+    private static final class Parse {
+        final String s;
+        int i;
+
+        Parse(String s) {
+            this.s = s;
+        }
+
+        void ws() {
+            while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+        }
+
+        String string() {
+            int st = i++;
+            while (i < s.length()) {
+                char c = s.charAt(i++);
+                if (c == '\\') i++;
+                else if (c == '"') return s.substring(st, Math.min(i, s.length()));
+            }
+            throw new IllegalArgumentException("unterminated string");
+        }
+
+        Node value(int depth) {
+            if (depth > 100) throw new IllegalArgumentException("too deep");
+            ws();
+            if (i >= s.length()) throw new IllegalArgumentException("unexpected end");
+            Node n = new Node();
+            char c = s.charAt(i);
+            if (c == '{' || c == '[') {
+                boolean obj = c == '{';
+                char close = obj ? '}' : ']';
+                n.kind = obj ? 'o' : 'a';
+                n.kids = new ArrayList<>();
+                if (obj) n.keys = new ArrayList<>();
+                i++;
+                ws();
+                if (i < s.length() && s.charAt(i) == close) {
+                    i++;
+                    return n;
+                }
+                while (true) {
+                    ws();
+                    if (obj) {
+                        if (i >= s.length() || s.charAt(i) != '"') throw new IllegalArgumentException("key expected");
+                        n.keys.add(string());
+                        ws();
+                        if (i >= s.length() || s.charAt(i) != ':') throw new IllegalArgumentException("':' expected");
+                        i++;
+                    }
+                    n.kids.add(value(depth + 1));
+                    ws();
+                    if (i >= s.length()) throw new IllegalArgumentException("unexpected end");
+                    char d = s.charAt(i++);
+                    if (d == close) return n;
+                    if (d != ',') throw new IllegalArgumentException("',' expected");
+                }
+            }
+            n.kind = 'v';
+            if (c == '"') {
+                n.text = string();
+            } else {
+                int st = i;
+                while (i < s.length() && ",}] \t\r\n".indexOf(s.charAt(i)) < 0 && s.charAt(i) != '{' && s.charAt(i) != '[') i++;
+                if (i == st) throw new IllegalArgumentException("value expected");
+                n.text = s.substring(st, i);
+            }
+            return n;
+        }
+    }
+
+    private static int oneLine(Node n) {
+        if (n.len >= 0) return n.len;
+        int len;
+        if (n.kind == 'v') {
+            len = n.text.length();
+        } else {
+            len = 2 + Math.max(0, n.kids.size() - 1);
+            for (int k = 0; k < n.kids.size(); k++) len += oneLine(n.kids.get(k)) + (n.kind == 'o' ? n.keys.get(k).length() + 1 : 0);
+        }
+        return n.len = len;
+    }
+
+    private static void inline(Node n, StringBuilder o) {
+        if (n.kind == 'v') {
+            o.append(n.text);
+            return;
+        }
+        o.append(n.kind == 'o' ? '{' : '[');
+        for (int k = 0; k < n.kids.size(); k++) {
+            if (k > 0) o.append(',');
+            if (n.kind == 'o') o.append(n.keys.get(k)).append(':');
+            inline(n.kids.get(k), o);
+        }
+        o.append(n.kind == 'o' ? '}' : ']');
+    }
+
+    private static void block(Node n, int col, int indent, int trail, int width, StringBuilder o) {
+        if (n.kind == 'v' || n.kids.isEmpty() || col + oneLine(n) + trail <= width) {
+            inline(n, o);
+            return;
+        }
+        o.append(n.kind == 'o' ? '{' : '[');
+        for (int k = 0; k < n.kids.size(); k++) {
+            o.append('\n');
+            for (int j = 0; j < indent + 2; j++) o.append(' ');
+            int c = indent + 2;
+            if (n.kind == 'o') {
+                o.append(n.keys.get(k)).append(':');
+                c += n.keys.get(k).length() + 1;
+            }
+            boolean last = k == n.kids.size() - 1;
+            block(n.kids.get(k), c, indent + 2, last ? 0 : 1, width, o);
+            if (!last) o.append(',');
+        }
+        o.append('\n');
+        for (int j = 0; j < indent; j++) o.append(' ');
+        o.append(n.kind == 'o' ? '}' : ']');
+    }
+
+    /**
+     * JSON laid out to a line width: an object or array that fits in {@code width} characters stays on one line, bigger ones are opened
+     * and their members decided the same way. No lines holding only a bracket, far fewer lines than {@link #pretty}, same values and order.
+     * Throws if the text is not strict JSON.
+     */
+    static String fit(String s, int width) {
+        Parse p = new Parse(s);
+        Node root = p.value(0);
+        p.ws();
+        if (p.i != s.length()) throw new IllegalArgumentException("text after the JSON");
+        StringBuilder o = new StringBuilder();
+        block(root, 0, 0, 0, width, o);
+        return o.toString();
+    }
+
     /** Tiny string-aware JSON pretty printer (2 space indent, no space after ':' - like Burp's Pretty view). */
     static String pretty(String s) {
         StringBuilder o = new StringBuilder();
@@ -656,7 +814,9 @@ final class Settings {
     double labelRatio = 1.4; // label size = body size x ratio (0 = use the fixed size of the label font)
     int maxWidth = 900;   // max screenshot width in 1x pixels (0 = unlimited)
     int maxHeight;        // max screenshot height in 1x pixels (0 = unlimited)
-    double ratio;         // width : height of the screenshot (0 = free)
+    boolean sideBySide;   // new captures: every layer in one row (request | response) instead of stacked
+    int jsonWidth = 120;  // Pretty view of JSON: containers that fit in this many characters stay on one line (0 = one value per line, like Burp)
+    double ratio = 2.0;   // width : height of the screenshot (0 = free); 2:1 by default. While set, max width / height do not apply
     boolean wrap = true;
     double scale = 2.0;
     Color[] syn = {new Color(0, 0, 128), new Color(0, 128, 0), new Color(0, 0, 255), new Color(0, 0, 205),
@@ -699,6 +859,8 @@ final class Settings {
         m.put("maxWidth", "" + maxWidth);
         m.put("maxHeight", "" + maxHeight);
         m.put("ratio", "" + ratio);
+        m.put("side", "" + sideBySide);
+        m.put("jsonWidth", "" + jsonWidth);
         m.put("labelRatio", "" + labelRatio);
         m.put("scale", "" + scale);
         for (int i = 0; i < syn.length; i++) m.put("syn" + i, hex(syn[i]));
@@ -729,6 +891,7 @@ final class Settings {
         maxWidth = clampI(maxWidth, 0, 5000);
         maxHeight = clampI(maxHeight, 0, 20000);
         ratio = Ratio.clamp(ratio);
+        jsonWidth = clampI(jsonWidth, 0, 400);
         if (!(labelRatio >= 0) || labelRatio > 4) labelRatio = 1.4;
         if (!(scale >= 1) || scale > 4) scale = 2.0;
     }
@@ -750,6 +913,8 @@ final class Settings {
         maxWidth = o.maxWidth;
         maxHeight = o.maxHeight;
         ratio = o.ratio;
+        sideBySide = o.sideBySide;
+        jsonWidth = o.jsonWidth;
         wrap = o.wrap;
         scale = o.scale;
         for (int i = 0; i < syn.length; i++) syn[i] = o.syn[i];
@@ -780,6 +945,8 @@ final class Settings {
             if (g.apply("ratio") != null) ratio = Double.parseDouble(g.apply("ratio"));
         } catch (Exception ignored) {
         }
+        if (g.apply("side") != null) sideBySide = Boolean.parseBoolean(g.apply("side"));
+        jsonWidth = num(g.apply("jsonWidth"), jsonWidth);
         try {
             if (g.apply("labelRatio") != null) labelRatio = Double.parseDouble(g.apply("labelRatio"));
         } catch (Exception ignored) {

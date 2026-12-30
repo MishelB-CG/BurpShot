@@ -61,7 +61,7 @@ final class WebSocketText {
         String t = text.replace("\r\n", "\n").replace('\r', '\n');
         if (pretty) {
             String s = t.trim();
-            if (s.length() >= 2 && (s.charAt(0) == '{' && s.charAt(s.length() - 1) == '}' || s.charAt(0) == '[' && s.charAt(s.length() - 1) == ']')) t = Json.pretty(s);
+            if (s.length() >= 2 && (s.charAt(0) == '{' && s.charAt(s.length() - 1) == '}' || s.charAt(0) == '[' && s.charAt(s.length() - 1) == ']')) t = Json.prettyView(s);
         }
         if (t.length() > MAX_TEXT_CHARS) t = t.substring(0, MAX_TEXT_CHARS) + "\n... " + (t.length() - MAX_TEXT_CHARS) + " more character(s)";
         return t;

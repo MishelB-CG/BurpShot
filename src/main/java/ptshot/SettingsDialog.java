@@ -129,8 +129,18 @@ final class SettingsDialog {
             changed.run();
         });
         javax.swing.JComboBox<String> rtb = Ratio.box(st.ratio);
+        final String lockedTip = "Locked while a ratio is set: the ratio decides the shape. Set the ratio to Off to use it.";
+        Runnable lockSize = () -> { // max width / height do not apply while a ratio is set
+            boolean free = st.ratio <= 0;
+            mwd.setEnabled(free);
+            mhd.setEnabled(free);
+            mwd.setToolTipText(free ? null : lockedTip);
+            mhd.setToolTipText(free ? null : lockedTip);
+        };
+        lockSize.run();
         rtb.addActionListener(e -> {
             st.ratio = Ratio.value(rtb);
+            lockSize.run();
             changed.run();
         });
         mhd.addChangeListener(e -> {
@@ -155,6 +165,20 @@ final class SettingsDialog {
         f.row("Max screenshot width px (0 = off)", mwd);
         f.row("Max screenshot height px (0 = off)", mhd);
         f.row("Screenshot ratio width:height (Off = free)", rtb);
+        JCheckBox sbs = new JCheckBox("Side by side: request | response in one row (off = stacked)", st.sideBySide);
+        sbs.setToolTipText("The layout of NEW captures. A capture is either all stacked or all side by side, never both; each capture has its own toggle.");
+        sbs.addActionListener(e -> {
+            st.sideBySide = sbs.isSelected();
+            changed.run();
+        });
+        f.span(sbs);
+        JSpinner jw = spin(st.jsonWidth, 0, 400);
+        jw.setToolTipText("In the Pretty view, JSON objects and arrays that fit in this many characters stay on one line, so there are no lines with only a bracket. 0 = one value per line, like Burp. Applies when a Pretty view is made.");
+        jw.addChangeListener(e -> {
+            st.jsonWidth = (Integer) jw.getValue();
+            changed.run();
+        });
+        f.row("JSON line width in the Pretty view (0 = one value per line)", jw);
         f.row("Wrap at columns (0 = off)", wc);
         f.row("Max lines per block (0 = all)", ml);
         f.span(wrap);

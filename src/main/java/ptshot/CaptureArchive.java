@@ -85,6 +85,10 @@ final class CaptureArchive {
     }
 
     static byte[] pack(String id, String title, double scale, int maxWidth, int maxHeight, double ratio, Border frame, List<Block> blocks, byte[] outputPng) throws IOException {
+        return pack(id, title, scale, maxWidth, maxHeight, ratio, false, frame, blocks, outputPng);
+    }
+
+    static byte[] pack(String id, String title, double scale, int maxWidth, int maxHeight, double ratio, boolean side, Border frame, List<Block> blocks, byte[] outputPng) throws IOException {
         final Map<String, byte[]> images = new LinkedHashMap<>();
         Store.Images io = new Store.Images() {
             public String put(BufferedImage img) throws IOException {
@@ -97,7 +101,7 @@ final class CaptureArchive {
                 return null;
             }
         };
-        String capture = Store.serializeRef(title, scale, maxWidth, maxHeight, ratio, frame, blocks, io);
+        String capture = Store.serializeRef(title, scale, maxWidth, maxHeight, ratio, side, frame, blocks, io);
         Map<String, Object> mf = new LinkedHashMap<>();
         mf.put("format", FORMAT);
         mf.put("version", VERSION);

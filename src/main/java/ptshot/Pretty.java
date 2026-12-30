@@ -20,7 +20,7 @@ final class Pretty {
             if (ct.contains("javascript") || ct.contains("ecmascript") || ct.contains("x-js") || ct.contains("jscript")) return Beautify.js(body);
             if (ct.contains("text/css")) return Beautify.css(body);
             boolean json = ct.contains("json") || (!ct.contains("xml") && !ct.contains("html") && (t.startsWith("{") || t.startsWith("[")));
-            if (json && (t.startsWith("{") || t.startsWith("["))) return Json.pretty(t);
+            if (json && (t.startsWith("{") || t.startsWith("["))) return Json.prettyView(t);
             boolean html = ct.contains("html") || (ct.isEmpty() && t.regionMatches(true, 0, "<!doctype html", 0, 14)) || (ct.isEmpty() && t.regionMatches(true, 0, "<html", 0, 5));
             if ((ct.contains("xml") || ct.contains("html") || ct.isEmpty() || html) && t.startsWith("<")) return markup(t, html);
         } catch (RuntimeException ignored) {

@@ -161,7 +161,7 @@ Shows the content of the selected layer. What you see depends on the layer type.
 ![Content tab](docs/images/05-content-tab.png)
 
 **Pretty / Raw.** Switch between the two views of the body:
-* **Pretty** (default) re-indents JSON, XML, HTML (including inline `<script>` and `<style>` blocks), **JavaScript and CSS** (minified bundles become one statement per line, so you can pick a single line and keep only it). Strings, template literals, regular expressions and comments are never touched, and the code is never executed. Switching a JavaScript/CSS body back to *Raw* keeps the formatted text you see; use *Reset text* to get the original bytes.
+* **Pretty** (default) re-indents JSON (an object or array that fits in the **JSON line width** of Global settings - 120 characters by default - stays on one line, so there are no lines holding only a bracket; set the width to 0 for one value per line like Burp; a width of about 230 puts each record of a list on one line), XML, HTML (including inline `<script>` and `<style>` blocks), **JavaScript and CSS** (minified bundles become one statement per line, so you can pick a single line and keep only it). Strings, template literals, regular expressions and comments are never touched, and the code is never executed. Switching a JavaScript/CSS body back to *Raw* keeps the formatted text you see; use *Reset text* to get the original bytes.
 * **Raw** shows the body exactly as captured.
 
 Switching **Pretty / Raw keeps your manual edits**: only the body of the text as it is now is re-formatted (Pretty re-indents it, Raw compacts it again), so deleted headers, removed lines and `...` parts stay as you left them. Changing a **filter** (including *Select all / Select none*) is applied **on top of your manual edits** with a line-based three-way merge: the filter's change (a header disappearing, the body being cut) and your edits are both kept, so *Select none* followed by *Select all* gives back exactly what you had. Only where a filter change touches a line you edited yourself, your edit wins (the status line says so). Only *Reset text* discards manual edits (after asking).
@@ -665,14 +665,23 @@ scheme and recolour by hand. A terminal can be moved, resized (width) and croppe
   changed: raise or clear the limit and it all comes back. The status line says what was trimmed. Free (unattached) boxes and arrows do not
   move with the text, so set the limit before placing them. With a free pixelate / blur element or a drawing in the capture nothing is trimmed,
   so that nothing hidden gets uncovered. Tables are not shortened.
-* **Ratio (W:H)** in the preview toolbar (also in Global settings; presets 1:1, 5:4, 4:3, 3:2, 16:10, 16:9, 2:1 and the tall ones, or type your own such as
+* **Ratio (W:H)** in the preview toolbar (also in Global settings; **2:1 by default**; presets 1:1, 5:4, 4:3, 3:2, 16:10, 16:9, 2:1 and the tall ones, or type your own such as
   `4:3` or `1.5`; *Off* = free) gives the finished image that shape **by re-wrapping the text**: a narrower text column makes the capture taller, a wider one
-  shorter, and BurpShot picks the width that comes closest. Nothing is scaled, trimmed or padded, so the quality stays the same. While a ratio is set,
-  *Wrap at columns* is ignored and the ratio may go **past Max width** (up to 5000 px) - that is how a response that is too tall becomes shorter.
-  Images, tables and layers with a manual width keep their size (they set how narrow the text can get). If the ratio cannot be reached, for example
-  a few short lines can never be made 1:1 without padding, the image stays as close as possible and the status line says so. *Max height* still trims
-  on top if you set it. With a free pixelate / blur element or a drawing in the capture the ratio is not applied, so that nothing hidden gets uncovered;
-  free boxes and arrows do not move with the text, so set the ratio before placing them.
+  shorter, and BurpShot picks the width that comes closest. Nothing is scaled or padded, so the quality stays the same. **While a ratio is set, Max width and
+  Max height are greyed out and do not apply** - the ratio decides the shape. *Wrap at columns* is ignored too, and the image may go wider than Max width
+  (up to 5000 px): that is how a response that is too tall becomes shorter. Images, tables and layers with a manual width keep their size (they set how
+  narrow the text can get).
+  **If the text cannot get wide enough** (its lines are short, so it cannot be re-wrapped wider), the long text layers are **shortened** to `...` until the
+  image has the ratio (the first line and every line with an attached box, arrow or redaction is kept; images shrink if that is not enough). The status line
+  says how many lines were trimmed. Set the ratio to *Off* to get the full text back. If the content is too *wide* for the ratio (two short lines can never be
+  made tall without padding), it stays as it is and the status line says so. With a free pixelate / blur element or a drawing in the capture the ratio is
+  not applied (Max width / Max height apply again), so that nothing hidden gets uncovered; free boxes and arrows do not move with the text, so set the ratio
+  before placing them.
+* **Side by side** (checkbox next to the ratio; default for new captures in Global settings, **off = stacked**) puts every layer in **one row**
+  (request | response, or table | request | response) instead of stacking them. A capture is **one or the other, never both**; BurpShot never switches by
+  itself, so a report made with one setting looks the same throughout. Set it once in Global settings to make every new capture the same. It overrides the
+  per-layer *Place beside the previous block* setting (which is not changed). With a ratio set, the width of the columns is chosen for it. A short request
+  leaves blank space under it, because the response is taller.
 * **Output scale** (1x - 4x) is the pixel density of the exported PNG. 2x is crisp in reports without huge files.
 * The status line warns when the image is very tall (lower *Max lines* or hide headers) or wide (set a max width).
 * **Copy image**, **Save PNG...** and **Preview window** all export exactly what the preview shows.
@@ -942,7 +951,7 @@ For clients that only speak stdio, the info window also shows an `npx mcp-remote
 
 | Area | Tools |
 |---|---|
-| Captures | `list_captures`, `get_capture`, `create_capture`, `close_capture`, `rename_capture`, `select_capture`, `set_capture_options` (scale, max width, transparent / own background colour, border / curvature / shadow), `undo`, `redo` |
+| Captures | `list_captures`, `get_capture`, `create_capture`, `close_capture`, `rename_capture`, `select_capture`, `set_capture_options` (scale, max width / height, ratio, layout stacked or side by side, transparent / own background colour, border / curvature / shadow), `undo`, `redo` |
 | Output | `render_capture` (returns the image so the agent can check it), `save_capture_png`, `copy_capture_image`, `export_capture_archive`, `import_capture_archive` |
 | Add layers | `add_http_layer`, `add_text_layer`, `add_terminal_layer`, `add_table_layer`, `add_image_layer`, `add_rendered_html`; from Burp: `list_burp_history`, `add_capture_from_burp_history` (and `history_index` in `add_http_layer`); WebSocket: `add_websocket_layer` (give messages, or indices from `list_burp_websocket_history`; the WebSocket history follows the same per-domain permission as the HTTP history) |
 | Manage layers | `get_layer`, `delete_layer`, `duplicate_layer`, `move_layer`, `select_layer`, `convert_layer_to_image`, `get_layout` |

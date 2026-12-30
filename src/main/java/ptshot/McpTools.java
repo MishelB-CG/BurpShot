@@ -247,6 +247,7 @@ final class McpTools {
         m.put("max_width", cp.maxWidth());
         m.put("max_height", cp.maxHeight());
         m.put("ratio", Ratio.format(cp.ratio()));
+        m.put("layout", cp.side() ? "SIDE_BY_SIDE" : "STACKED");
         Border f = cp.frame();
         m.put("transparent_background", f != null && f.noCanvas);
         m.put("background_color", f != null && f.canvas != null ? hex(f.canvas) : null);
