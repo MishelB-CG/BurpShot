@@ -573,13 +573,20 @@ final class Json {
     }
 
     private static final class Node {
-        char kind;                 // 'o' object, 'a' array, 'v' value (string / number / literal)
+        char kind;                 // 'o' object, 'a' array, 'v' value (string / number / literal / anything else)
         String text;               // 'v': the token as written
-        List<String> keys;         // 'o': keys as written, with their quotes
+        List<String> keys;         // 'o': the key as written (with quotes) or null for an entry without one (a "..." marker)
         List<Node> kids;
+        List<Boolean> commas;      // a comma follows this entry in the source (kept as it was, also a trailing one)
+        char closer;               // the character that closed the container as written; 0 = never closed (a cut text)
         int len = -1;              // length of the one-line form
     }
 
+    /**
+     * A tolerant reader: the text of a layer is often not strict JSON any more (lines were deleted or replaced by "...", a trailing comma is left,
+     * a body was cut off, text follows the closing bracket). Every character that is not white space is kept exactly as written; only the
+     * layout changes.
+     */
     private static final class Parse {
         final String s;
         int i;
@@ -599,42 +606,55 @@ final class Json {
                 if (c == '\\') i++;
                 else if (c == '"') return s.substring(st, Math.min(i, s.length()));
             }
-            throw new IllegalArgumentException("unterminated string");
+            return s.substring(st); // never closed: taken as it is
         }
 
+        static boolean closer(char c) {
+            return c == '}' || c == ']';
+        }
+
+        /** One value; the caller made sure there is something that is not white space or a closing bracket. */
         Node value(int depth) {
             if (depth > 100) throw new IllegalArgumentException("too deep");
             ws();
-            if (i >= s.length()) throw new IllegalArgumentException("unexpected end");
             Node n = new Node();
             char c = s.charAt(i);
             if (c == '{' || c == '[') {
-                boolean obj = c == '{';
-                char close = obj ? '}' : ']';
-                n.kind = obj ? 'o' : 'a';
+                n.kind = c == '{' ? 'o' : 'a';
                 n.kids = new ArrayList<>();
-                if (obj) n.keys = new ArrayList<>();
+                n.keys = new ArrayList<>();
+                n.commas = new ArrayList<>();
                 i++;
-                ws();
-                if (i < s.length() && s.charAt(i) == close) {
-                    i++;
-                    return n;
-                }
                 while (true) {
                     ws();
-                    if (obj) {
-                        if (i >= s.length() || s.charAt(i) != '"') throw new IllegalArgumentException("key expected");
-                        n.keys.add(string());
-                        ws();
-                        if (i >= s.length() || s.charAt(i) != ':') throw new IllegalArgumentException("':' expected");
+                    if (i >= s.length()) return n;                 // cut off: never closed
+                    char d = s.charAt(i);
+                    if (closer(d)) {
+                        n.closer = d;
                         i++;
+                        return n;
                     }
-                    n.kids.add(value(depth + 1));
+                    Node v = value(depth + 1);
+                    String key = null;
                     ws();
-                    if (i >= s.length()) throw new IllegalArgumentException("unexpected end");
-                    char d = s.charAt(i++);
-                    if (d == close) return n;
-                    if (d != ',') throw new IllegalArgumentException("',' expected");
+                    if (v.kind == 'v' && v.text.startsWith("\"") && i < s.length() && s.charAt(i) == ':') {
+                        key = v.text;
+                        i++;
+                        ws();
+                        if (i >= s.length() || s.charAt(i) == ',' || closer(s.charAt(i))) v = null;   // a key without a value
+                        else v = value(depth + 1);
+                    }
+                    if (v == null) {                               // "key": and nothing after it
+                        v = new Node();
+                        v.kind = 'v';
+                        v.text = "";
+                    }
+                    ws();
+                    boolean comma = i < s.length() && s.charAt(i) == ',';
+                    if (comma) i++;
+                    n.keys.add(key);
+                    n.kids.add(v);
+                    n.commas.add(comma);
                 }
             }
             n.kind = 'v';
@@ -642,8 +662,8 @@ final class Json {
                 n.text = string();
             } else {
                 int st = i;
-                while (i < s.length() && ",}] \t\r\n".indexOf(s.charAt(i)) < 0 && s.charAt(i) != '{' && s.charAt(i) != '[') i++;
-                if (i == st) throw new IllegalArgumentException("value expected");
+                while (i < s.length() && !Character.isWhitespace(s.charAt(i)) && ",:{}[]\"".indexOf(s.charAt(i)) < 0) i++;
+                if (i == st) i++;                                  // a lone ':' or ',' : kept as a token of its own
                 n.text = s.substring(st, i);
             }
             return n;
@@ -656,8 +676,10 @@ final class Json {
         if (n.kind == 'v') {
             len = n.text.length();
         } else {
-            len = 2 + Math.max(0, n.kids.size() - 1);
-            for (int k = 0; k < n.kids.size(); k++) len += oneLine(n.kids.get(k)) + (n.kind == 'o' ? n.keys.get(k).length() + 1 : 0);
+            len = 1 + (n.closer != 0 ? 1 : 0);
+            for (int k = 0; k < n.kids.size(); k++) {
+                len += oneLine(n.kids.get(k)) + (n.keys.get(k) != null ? n.keys.get(k).length() + 1 : 0) + (n.commas.get(k) ? 1 : 0);
+            }
         }
         return n.len = len;
     }
@@ -669,11 +691,11 @@ final class Json {
         }
         o.append(n.kind == 'o' ? '{' : '[');
         for (int k = 0; k < n.kids.size(); k++) {
-            if (k > 0) o.append(',');
-            if (n.kind == 'o') o.append(n.keys.get(k)).append(':');
+            if (n.keys.get(k) != null) o.append(n.keys.get(k)).append(':');
             inline(n.kids.get(k), o);
+            if (n.commas.get(k)) o.append(',');
         }
-        o.append(n.kind == 'o' ? '}' : ']');
+        if (n.closer != 0) o.append(n.closer);
     }
 
     private static void block(Node n, int col, int indent, int trail, int width, StringBuilder o) {
@@ -686,31 +708,43 @@ final class Json {
             o.append('\n');
             for (int j = 0; j < indent + 2; j++) o.append(' ');
             int c = indent + 2;
-            if (n.kind == 'o') {
-                o.append(n.keys.get(k)).append(':');
-                c += n.keys.get(k).length() + 1;
+            String key = n.keys.get(k);
+            if (key != null) {
+                o.append(key).append(':');
+                c += key.length() + 1;
             }
-            boolean last = k == n.kids.size() - 1;
-            block(n.kids.get(k), c, indent + 2, last ? 0 : 1, width, o);
-            if (!last) o.append(',');
+            boolean comma = n.commas.get(k);
+            block(n.kids.get(k), c, indent + 2, comma ? 1 : 0, width, o);
+            if (comma) o.append(',');
         }
-        o.append('\n');
-        for (int j = 0; j < indent; j++) o.append(' ');
-        o.append(n.kind == 'o' ? '}' : ']');
+        if (n.closer != 0) {
+            o.append('\n');
+            for (int j = 0; j < indent; j++) o.append(' ');
+            o.append(n.closer);
+        }
     }
 
     /**
      * JSON laid out to a line width: an object or array that fits in {@code width} characters stays on one line, bigger ones are opened
-     * and their members decided the same way. No lines holding only a bracket, far fewer lines than {@link #pretty}, same values and order.
-     * Throws if the text is not strict JSON.
+     * and their members decided the same way. No lines holding only a bracket, far fewer lines than {@link #pretty}, same characters in the same
+     * order (only white space outside strings changes). Text that is not strict JSON (a "..." marker, a trailing comma, a cut-off body, text after
+     * the closing bracket) is laid out the same way; only absurdly deep nesting throws.
      */
     static String fit(String s, int width) {
         Parse p = new Parse(s);
-        Node root = p.value(0);
-        p.ws();
-        if (p.i != s.length()) throw new IllegalArgumentException("text after the JSON");
         StringBuilder o = new StringBuilder();
-        block(root, 0, 0, 0, width, o);
+        while (true) {
+            p.ws();
+            if (p.i >= s.length()) break;
+            if (o.length() > 0) o.append('\n');
+            char c = s.charAt(p.i);
+            if (Parse.closer(c)) {                                 // a closing bracket with nothing open: kept as it is
+                o.append(c);
+                p.i++;
+                continue;
+            }
+            block(p.value(0), 0, 0, 0, width, o);
+        }
         return o.toString();
     }
 

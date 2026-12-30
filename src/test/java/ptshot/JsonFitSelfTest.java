@@ -34,18 +34,32 @@ public class JsonFitSelfTest {
         check("escapes, brackets inside strings and nesting survive", Json.compact(Json.fit(tricky, 20)).equals(tricky) && Json.compact(Json.fit(tricky, 500)).equals(tricky));
         check("white space in the input is ignored", Json.fit(" {\n \"a\" : 1 ,\n\"b\":[ 1 , 2 ] }\n", 80).equals("{\"a\":1,\"b\":[1,2]}"));
 
-        String[] notJson = {"{\"a\":}", "{\"a\" 1}", "[1,2", "{\"a\":1} trailing", "{a:1}", "", "[\"unterminated]"};
-        boolean allThrow = true;
+        // text that is no longer strict JSON (edited layers): laid out the same way, every character kept
+        String[] notJson = {"{\"a\":}", "{\"a\" 1}", "[1,2", "{\"a\":1} trailing", "{a:1}", "[\"unterminated]", "[1,2,]", "{\"a\":[\"x\",...],\"b\":1,...}", "[{\"a\":1},\n...\n]", "{\"a\":1}\n...", "}] stray", "{\"a\":[1,{\"b\":", "[,,]"};
+        boolean keeps = true;
         for (String b : notJson) {
-            try {
-                Json.fit(b, 80);
-                allThrow = false;
-            } catch (IllegalArgumentException expected) {
-                // fine
+            for (int w : new int[]{1, 12, 120}) {
+                String out = Json.fit(b, w);
+                if (!out.replaceAll("\\s", "").equals(b.replaceAll("\\s", ""))) {
+                    keeps = false;
+                    System.out.println("   changed at width " + w + ": " + b + "  ->  " + out);
+                }
             }
         }
-        check("text that is not strict JSON is refused by fit ...", allThrow);
-        check("... and the Pretty view then uses the plain pretty printer", Json.prettyView("{\"a\":1,\"b\":[1,2").equals(Json.pretty("{\"a\":1,\"b\":[1,2")));
+        check("text that is not strict JSON keeps every character (trailing commas, ... markers, cut-off, text after the end)", keeps);
+        check("the Pretty view does not fall back to one value per line for it", Json.prettyView("[{\"a\":1,\"b\":[1,2,]},\n...\n]").equals("[{\"a\":1,\"b\":[1,2,]},...]"));
+        check("empty input stays empty", Json.fit("", 80).isEmpty() && Json.fit("  \n ", 80).isEmpty());
+
+        // the reported case: Pretty -> Raw -> Pretty on a layer with deleted / collapsed lines must not go back to one value per line
+        String edited = "[\n  {\n    \"name\":\"Group Manager\",\n    \"roleIds\":[\n      \"62c4f649-fa5e-444d-8ad6-1a1f0980a87b\",\n      ...\n    ],\n    \"id\":\"180ad2a4-58eb-4d57-b5cf-1fc415a359f7\"\n  },\n  {\n    \"name\":\"System Admin\",\n    \"roleIds\":[\n      \"fa321a46-7a48-4161-b9a1-aa39615d4ffb\",\n      ...\n    ]\n  },\n  ...\n]";
+        Json.width = 230;
+        String raw2 = Pretty.compact(edited, "application/json");
+        String back = Pretty.format(raw2, "application/json");
+        check("Raw then Pretty on an edited JSON body stays in the fit-width style (" + lines(back) + " lines, the one-value-per-line view has " + lines(edited) + ")",
+                lines(back) < lines(edited) / 2 && back.contains("...") && back.replaceAll("\\s", "").equals(edited.replaceAll("\\s", "")));
+        check("and Pretty, Raw, Pretty again gives the same text", Pretty.format(Pretty.compact(back, "application/json"), "application/json").equals(back));
+        Json.width = 120;
+
         StringBuilder deep = new StringBuilder();
         for (int i = 0; i < 5000; i++) deep.append('[');
         for (int i = 0; i < 5000; i++) deep.append(']');
